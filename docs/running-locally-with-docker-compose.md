@@ -321,13 +321,16 @@ curl -i "$CR_URL/v1/catch-records/$CATCH_RECORD_ID/submissions/1/pdf" \
   -H "Authorization: Bearer $TOKEN" \
   -o receipt.pdf
 
-# Start an in-place amendment (SUBMITTED/COMPLETE -> DRAFT). Requires If-Match; Idempotency-Key is
-# optional. Amendment saves reuse the PATCH route above; resubmission reuses the POST .../submission
-# route above.
+# Start an in-place amendment (SUBMITTED -> DRAFT). Requires If-Match and a JSON body with a required
+# amendmentReason (1-200 letters, digits or spaces); Idempotency-Key is optional. The reason is stored
+# at the root of the catch record. Amendment saves reuse the PATCH route above; resubmission reuses
+# the POST .../submission route above.
 curl -i -X POST "$CR_URL/v1/catch-records/$CATCH_RECORD_ID/edit-start" \
   -H "Authorization: Bearer $TOKEN" \
   -H "If-Match: $VERSION" \
-  -H "Idempotency-Key: $(uuidgen)"
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"amendmentReason":"Corrected landing weight"}'
 
 # Abandon an eligible, never-submitted DRAFT. Requires If-Match. Returns 204, idempotent.
 curl -i -X DELETE "$CR_URL/v1/catch-records/$CATCH_RECORD_ID" \

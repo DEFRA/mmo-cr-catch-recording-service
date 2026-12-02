@@ -11,8 +11,12 @@
 POST /v1/catch-records/{catchRecordId}/edit-start
 ```
 
-No request payload — no amendment-reason field exists anywhere in the canonical contract or domain
-policies (`buildEditStartFacts` takes no `reason` parameter), so none is invented. Owner-scoped, exactly
+The request body is a JSON object with one required field, `amendmentReason`: a string of 1–200
+characters made up only of letters, digits and spaces (trimmed before validation; unknown keys are
+rejected, a missing or invalid body is a `400`). The reason is stored as the root-level
+`amendmentReason` field of the catch record, is server-owned (never settable through `PUT`/`PATCH`),
+and is overwritten by each new amendment. It is included in the idempotency fingerprint, so replaying
+the same `Idempotency-Key` with a different reason is an idempotency conflict. Owner-scoped, exactly
 like submission (amendment authorisation is ownership-gated — confirmed in
 `docs/catch-recording-authorisation.md`, unlike completion's permission-gated model). Requires the
 Entra authentication strategy, the `catch-record.amend` capability, an `If-Match` header, and accepts an optional
@@ -25,8 +29,8 @@ Both `SUBMITTED` and `COMPLETE` may return to `DRAFT` via edit-start (confirmed 
 
 ## In-place, never cloned
 
-`applyEditStart` (the new atomic persistence primitive) `$set`s only three fields — `status: DRAFT`,
-`hasUnsubmittedChanges: true`, and audit metadata — and leaves everything else untouched:
+`applyEditStart` (the new atomic persistence primitive) `$set`s only four fields — `status: DRAFT`,
+`hasUnsubmittedChanges: true`, `amendmentReason`, and audit metadata — and leaves everything else untouched:
 
 - `id` and `catchRecordReference` are never regenerated.
 - `numberOfSubmissions` and `artifacts[]` survive unchanged (preserving every prior submission's
@@ -45,6 +49,7 @@ extension was needed (unlike submission/completion, which added genuinely new fa
 ## What Step 37 does not do
 
 - Clone the Catch Record.
-- Accept or persist an amendment reason.
+- Return `amendmentReason` in the standard save response (it is visible on the complete retrieval
+  response, which returns the full catch record).
 - Implement amendment saves or resubmission (Step 38 reuses the existing generic PATCH and submission
   endpoints for those).

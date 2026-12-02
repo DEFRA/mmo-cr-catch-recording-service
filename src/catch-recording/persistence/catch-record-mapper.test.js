@@ -158,6 +158,31 @@ describe('#catch-record-mapper', () => {
     })
   })
 
+  describe('amendmentReason', () => {
+    test('Should round-trip an amendmentReason at the root when present', () => {
+      const record = {
+        ...submittedExample,
+        amendmentReason: 'Corrected landing weight'
+      }
+
+      const document = toPersistenceDocument(record)
+
+      expect(document.amendmentReason).toBe('Corrected landing weight')
+      expect(toCanonicalRecord(document).amendmentReason).toBe(
+        'Corrected landing weight'
+      )
+    })
+
+    test('Should omit amendmentReason for a record that has never been amended', () => {
+      expect(toPersistenceDocument(submittedExample)).not.toHaveProperty(
+        'amendmentReason'
+      )
+      expect(
+        toCanonicalRecord(toPersistenceDocument(submittedExample))
+      ).not.toHaveProperty('amendmentReason')
+    })
+  })
+
   describe('toCanonicalRecord', () => {
     test('Should map a complete valid document back to the canonical record', () => {
       const document = toPersistenceDocument(submittedExample)

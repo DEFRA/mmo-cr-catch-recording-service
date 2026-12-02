@@ -88,7 +88,8 @@ two artifacts, displayed as `Submitted`.
 ## 2. Starting an amendment (edit-start)
 
 Entry point: `startCatchRecordEdit` in `src/catch-recording/controller/start-catch-record-edit.js`.
-`POST /v1/catch-records/{id}/edit-start` has no body and takes no reason.
+`POST /v1/catch-records/{id}/edit-start` requires a JSON body `{ "amendmentReason": "..." }` (1–200
+letters, digits or spaces), stored at the root of the catch record.
 
 1. Owner-scoped load (`404` if missing or not owned).
 2. Optional idempotency claim, scope `EDIT_START`, with replay as above.
@@ -136,7 +137,7 @@ The record is back in `SUBMITTED` and can be amended again, repeating steps 2 to
 
 ```text
 POST   /v1/catch-records/{id}/submission   If-Match: 5   -> 200 SUBMITTED, version 6, 1 submission, 2 artifacts
-POST   /v1/catch-records/{id}/edit-start   If-Match: 6   -> 200 DRAFT (Amended), version 7
+POST   /v1/catch-records/{id}/edit-start   If-Match: 6   -> 200 DRAFT (Amended), version 7   { "amendmentReason": "Corrected landing weight" }
 PATCH  /v1/catch-records/{id}              If-Match: 7   -> 200 version 8   { "section": "trip", "data": { ... } }
 POST   /v1/catch-records/{id}/submission   If-Match: 8   -> 200 SUBMITTED, version 9, 2 submissions, 4 artifacts
 GET    /v1/catch-records/{id}/submissions                -> submissions 1 and 2, each with json and pdf

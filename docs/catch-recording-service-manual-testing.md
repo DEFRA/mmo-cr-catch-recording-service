@@ -431,8 +431,12 @@ This transitions a `SUBMITTED` or `COMPLETE` record back to `DRAFT` for in-place
 curl -i -sS -X POST "$BASE_URL/v1/catch-records/$CATCH_RECORD_ID/edit-start" \
   -H "Authorization: Bearer $TOKEN" \
   -H "If-Match: $VERSION" \
-  -H "Idempotency-Key: amend-catch-record-001"
+  -H "Idempotency-Key: amend-catch-record-001" \
+  -H "Content-Type: application/json" \
+  -d '{"amendmentReason":"Corrected landing weight"}'
 ```
+
+`amendmentReason` is required (1-200 letters, digits or spaces) and is stored at the root of the catch record.
 
 After starting an amendment, reuse the PATCH commands and submit again using the submission endpoint.
 

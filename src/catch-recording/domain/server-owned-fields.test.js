@@ -15,6 +15,7 @@ describe('#server-owned-fields', () => {
     'version',
     'numberOfSubmissions',
     'hasUnsubmittedChanges',
+    'amendmentReason',
     'artifacts',
     'createdAt',
     'createdBy',

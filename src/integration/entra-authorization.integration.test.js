@@ -57,7 +57,8 @@ const OPERATIONS = Object.freeze({
     request: {
       method: 'POST',
       url: '/v1/catch-records/r-1/edit-start',
-      headers: { 'if-match': '1' }
+      headers: { 'if-match': '1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     },
     reached: 404
   }

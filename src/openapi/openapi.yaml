@@ -385,12 +385,22 @@ paths:
       summary: Start an in-place amendment
       description: >-
         Transitions `SUBMITTED`/`COMPLETE` back to `DRAFT` for in-place amendment. Requires
-        `If-Match`. Safe to replay with the same `Idempotency-Key`. Amendment saves reuse the
-        `PATCH` section-save operation; resubmission reuses the submission operation.
+        `If-Match` and a JSON body with a required `amendmentReason`, which is stored at the root of
+        the Catch Record. Safe to replay with the same `Idempotency-Key` and identical body.
+        Amendment saves reuse the `PATCH` section-save operation; resubmission reuses the
+        submission operation.
       parameters:
         - $ref: "#/components/parameters/CatchRecordIdPath"
         - $ref: "#/components/parameters/IfMatchHeader"
         - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartEditPayload" }
+            examples:
+              default:
+                value: { amendmentReason: Corrected landing weight }
       responses:
         "200":
           description: The standard save response reflecting the record's return to `DRAFT`.
@@ -958,6 +968,14 @@ components:
         version: { type: integer, minimum: 1 }
         numberOfSubmissions: { type: integer, minimum: 0 }
         hasUnsubmittedChanges: { type: boolean }
+        amendmentReason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "^[A-Za-z0-9 ]+$"
+          description: >-
+            Server-owned. The reason supplied to the most recent edit-start. Absent until the record
+            is first amended.
         vessel: { $ref: "#/components/schemas/VesselSnapshot" }
         trip: { $ref: "#/components/schemas/Trip" }
         pairFishing: { $ref: "#/components/schemas/PairFishing" }
@@ -1261,6 +1279,20 @@ components:
         favouritePortIds:
           type: array
           items: { type: string }
+
+    StartEditPayload:
+      type: object
+      additionalProperties: false
+      required: [amendmentReason]
+      properties:
+        amendmentReason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "^[A-Za-z0-9 ]+$"
+          description: >-
+            Why the submitted Catch Record is being amended. Letters, digits and spaces only; trimmed
+            before validation. Stored at the Catch Record root.
 
     FavouriteGearPayload:
       type: object

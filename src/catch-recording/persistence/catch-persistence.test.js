@@ -1459,6 +1459,7 @@ describe('#catch-persistence', () => {
         id: submittedExample.id,
         ownerUserId: submittedExample.ownerUserId,
         expectedVersion,
+        amendmentReason: 'Corrected landing weight',
         updatedAt: '2026-10-07T09:00:00Z',
         updatedBy: submittedExample.ownerUserId,
         ...overrides
@@ -1493,6 +1494,7 @@ describe('#catch-persistence', () => {
           $set: {
             status: 'DRAFT',
             hasUnsubmittedChanges: true,
+            amendmentReason: params.amendmentReason,
             updatedAt: params.updatedAt,
             updatedBy: params.updatedBy
           },
@@ -1515,6 +1517,7 @@ describe('#catch-persistence', () => {
         id: completeExample.id,
         ownerUserId: completeExample.ownerUserId,
         expectedVersion: completeExample.version,
+        amendmentReason: 'Corrected landing weight',
         updatedAt: '2026-10-07T09:00:00Z',
         updatedBy: completeExample.ownerUserId
       }
@@ -1545,6 +1548,16 @@ describe('#catch-persistence', () => {
       const db = buildFakeDb(collection)
 
       expect(await applyEditStart(db, editStartParams())).toBeNull()
+    })
+
+    test('Should reject a missing amendmentReason before touching the collection', async () => {
+      const collection = buildFakeCollection()
+      const db = buildFakeDb(collection)
+
+      await expect(
+        applyEditStart(db, editStartParams({ amendmentReason: undefined }))
+      ).rejects.toThrow('amendmentReason')
+      expect(collection.findOneAndUpdate).not.toHaveBeenCalled()
     })
 
     test('Should throw CATCH_RECORD_EDIT_START_INELIGIBLE for an already-DRAFT record', async () => {
