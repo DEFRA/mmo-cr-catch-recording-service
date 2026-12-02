@@ -71,7 +71,13 @@
       "joi": "18.3.2"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.4"
+      "minimatch": "11.0.9"
+    },
+    "eslint": {
+      "cross-spawn": "7.1.0"
+    },
+    "npm-run-all": {
+      "cross-spawn": "6.0.7"
     }
   }
 }

@@ -14,6 +14,7 @@ export const SERVER_OWNED_FIELDS = Object.freeze([
   'version',
   'numberOfSubmissions',
   'hasUnsubmittedChanges',
+  'amendmentReason',
   'artifacts',
   'createdAt',
   'createdBy',

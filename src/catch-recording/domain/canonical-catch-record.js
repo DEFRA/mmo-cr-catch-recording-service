@@ -106,6 +106,8 @@
  * @property {number} version - Optimistic-concurrency version. Server-owned.
  * @property {number} numberOfSubmissions - Server-owned.
  * @property {boolean} hasUnsubmittedChanges - Server-owned.
+ * @property {string} [amendmentReason] - Server-owned. The reason supplied to the most recent
+ *   `edit-start` (1-200 alphanumeric/space characters). Absent until the record is first amended.
  * @property {VesselSnapshot} vessel
  * @property {Trip} trip
  * @property {PairFishing} pairFishing

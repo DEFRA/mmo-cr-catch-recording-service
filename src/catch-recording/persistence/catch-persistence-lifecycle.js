@@ -294,8 +294,8 @@ const EDIT_START_ELIGIBLE_STATUSES = Object.freeze([
  * persists `DRAFT_EDIT`/`AMENDED`.
  *
  * @param {import('mongodb').Db} db
- * @param {{ id: string, ownerUserId: string, expectedVersion: number, updatedAt: string,
- *   updatedBy: string }} params
+ * @param {{ id: string, ownerUserId: string, expectedVersion: number, amendmentReason: string,
+ *   updatedAt: string, updatedBy: string }} params `amendmentReason` is persisted at the record root.
  * @returns {Promise<import('../domain/canonical-catch-record.js').CatchRecord|null>} The updated
  *   canonical record, or `null` when the record does not exist for this owner.
  * @throws {import('#/common/helpers/errors/application-error.js').ApplicationError}
@@ -303,11 +303,12 @@ const EDIT_START_ELIGIBLE_STATUSES = Object.freeze([
  */
 export async function applyEditStart(
   db,
-  { id, ownerUserId, expectedVersion, updatedAt, updatedBy }
+  { id, ownerUserId, expectedVersion, amendmentReason, updatedAt, updatedBy }
 ) {
   assertPlainString(id, 'id')
   assertPlainString(ownerUserId, 'ownerUserId')
   const matchedVersion = validateExpectedVersion(expectedVersion)
+  assertPlainString(amendmentReason, 'amendmentReason')
   assertPlainString(updatedAt, 'updatedAt')
   assertPlainString(updatedBy, 'updatedBy')
 
@@ -326,6 +327,7 @@ export async function applyEditStart(
         $set: {
           status: PERSISTED_STATUSES.DRAFT,
           hasUnsubmittedChanges: true,
+          amendmentReason,
           updatedAt,
           updatedBy
         },

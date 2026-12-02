@@ -34,6 +34,9 @@ const SCALAR_FIELDS = Object.freeze([
   'completedBy'
 ])
 
+/** Optional root field: absent on records that have never been amended. */
+const AMENDMENT_REASON_FIELD = 'amendmentReason'
+
 function cloneNested(value) {
   return structuredClone(value)
 }
@@ -63,6 +66,10 @@ export function toPersistenceDocument(catchRecord) {
 
   for (const field of NESTED_FIELDS) {
     document[field] = cloneNested(catchRecord[field])
+  }
+
+  if (typeof catchRecord[AMENDMENT_REASON_FIELD] === 'string') {
+    document[AMENDMENT_REASON_FIELD] = catchRecord[AMENDMENT_REASON_FIELD]
   }
 
   return document
@@ -125,6 +132,10 @@ export function toCanonicalRecord(document) {
 
   for (const field of NESTED_FIELDS) {
     catchRecord[field] = cloneNested(document[field])
+  }
+
+  if (typeof document[AMENDMENT_REASON_FIELD] === 'string') {
+    catchRecord[AMENDMENT_REASON_FIELD] = document[AMENDMENT_REASON_FIELD]
   }
 
   return catchRecord

@@ -22,12 +22,16 @@ import { buildStandardSaveResponse } from './standard-save-response.js'
  *
  * Owner-scoped, exactly like submission (amendment authorisation is ownership-gated, per
  * `docs/catch-recording-authorisation.md`'s "amendment" entry - not permission-gated like completion).
- * No request payload: zero evidence anywhere approves an amendment-reason field, so none is invented.
+ * The request payload carries one required `amendmentReason`, persisted at the record root and
+ * overwritten by each new amendment.
  * Never clones the record - the same operational document returns to `DRAFT` in place, preserving its ID,
  * friendly reference, submission count, artifacts, and history.
  */
 
-const ALLOWED_IDEMPOTENCY_FIELDS = Object.freeze(['expectedVersion'])
+const ALLOWED_IDEMPOTENCY_FIELDS = Object.freeze([
+  'expectedVersion',
+  'amendmentReason'
+])
 const ALLOWED_IDEMPOTENCY_RESULT_FIELDS = Object.freeze(['id'])
 
 function trustedNowIso() {
@@ -55,13 +59,14 @@ async function startIdempotencyClaim({
   ownerUserId,
   catchRecordId,
   idempotencyKey,
-  expectedVersion
+  expectedVersion,
+  amendmentReason
 }) {
   const fingerprint = computeRequestFingerprint({
     operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
     idempotencyKey,
     allowedFields: ALLOWED_IDEMPOTENCY_FIELDS,
-    semanticInput: { expectedVersion }
+    semanticInput: { expectedVersion, amendmentReason }
   })
 
   const claim = await claimIdempotency(db, {
@@ -89,6 +94,7 @@ async function startIdempotencyClaim({
  * @param {{ userId: string }} input.authenticationContext
  * @param {string} input.catchRecordId
  * @param {number} input.expectedVersion
+ * @param {string} input.amendmentReason validated at the route boundary (trimmed, 1-200 alphanumeric/space)
  * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
  * @returns {Promise<object>} The approved standard save response (Step 22), reflecting `DRAFT` with
  *   `hasUnsubmittedChanges = true`.
@@ -98,6 +104,7 @@ export async function startCatchRecordEdit({
   authenticationContext,
   catchRecordId,
   expectedVersion,
+  amendmentReason,
   idempotencyKey
 }) {
   const ownerUserId = authenticationContext?.userId
@@ -118,7 +125,8 @@ export async function startCatchRecordEdit({
       ownerUserId,
       catchRecordId,
       idempotencyKey,
-      expectedVersion
+      expectedVersion,
+      amendmentReason
     })
 
     if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
@@ -142,6 +150,7 @@ export async function startCatchRecordEdit({
     id: catchRecordId,
     ownerUserId,
     expectedVersion,
+    amendmentReason,
     updatedAt: now,
     updatedBy: ownerUserId
   })

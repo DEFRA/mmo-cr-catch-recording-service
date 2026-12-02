@@ -101,7 +101,12 @@ const PROTECTED_REQUESTS = [
   ['POST', '/v1/catch-records/r-1/submission', undefined, { 'if-match': '1' }],
   ['GET', '/v1/catch-records/r-1/submissions', undefined, {}],
   ['GET', '/v1/catch-records/r-1/submissions/1/json', undefined, {}],
-  ['POST', '/v1/catch-records/r-1/edit-start', undefined, { 'if-match': '1' }],
+  [
+    'POST',
+    '/v1/catch-records/r-1/edit-start',
+    { amendmentReason: 'Corrected landing weight' },
+    { 'if-match': '1' }
+  ],
   ['GET', '/v1/vessels/vessel-1/favourite-gears', undefined, {}],
   ['POST', '/v1/vessels/vessel-1/skippers', { name: 'Jane Doe' }, {}],
   ['DELETE', '/v1/vessels/vessel-1/skippers/s-1', undefined, {}]

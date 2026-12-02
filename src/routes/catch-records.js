@@ -221,6 +221,19 @@ const submissionHeadersSchema = Joi.object({
     .optional()
 }).unknown(true)
 
+/** Amendment reason: 1-200 letters, digits or spaces (after trimming). */
+const MAX_AMENDMENT_REASON_LENGTH = 200
+const AMENDMENT_REASON_PATTERN = /^[A-Za-z0-9 ]+$/
+
+const startEditPayloadSchema = Joi.object({
+  amendmentReason: Joi.string()
+    .trim()
+    .min(1)
+    .max(MAX_AMENDMENT_REASON_LENGTH)
+    .pattern(AMENDMENT_REASON_PATTERN)
+    .required()
+}).required()
+
 async function submitCatchRecordHandler(request, h) {
   const response = await submitCatchRecord({
     db: request.db,
@@ -282,6 +295,7 @@ async function startCatchRecordEditHandler(request, h) {
     authenticationContext: request.auth.credentials,
     catchRecordId: request.params.catchRecordId,
     expectedVersion: Number(request.headers['if-match']),
+    amendmentReason: request.payload.amendmentReason,
     idempotencyKey: request.headers['idempotency-key']
   })
 
@@ -422,7 +436,8 @@ export const catchRecords = [
       ...protectedRoute({ capability: Capability.AMEND }),
       validate: {
         params: catchRecordIdParamsSchema,
-        headers: submissionHeadersSchema
+        headers: submissionHeadersSchema,
+        payload: startEditPayloadSchema
       }
     },
     handler: startCatchRecordEditHandler

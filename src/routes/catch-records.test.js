@@ -2213,7 +2213,8 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/catch-records/record-1/edit-start',
-      headers: { authorization: 'Bearer token-1', 'if-match': '1' }
+      headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     })
 
     expect(response.statusCode).toBe(200)
@@ -2234,7 +2235,8 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/catch-records/record-1/edit-start',
-      headers: { authorization: 'Bearer token-1', 'if-match': '1' }
+      headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     })
 
     expect(response.statusCode).toBe(409)
@@ -2246,7 +2248,8 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/catch-records/does-not-exist/edit-start',
-      headers: { authorization: 'Bearer token-1', 'if-match': '1' }
+      headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     })
 
     expect(response.statusCode).toBe(404)
@@ -2259,7 +2262,8 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/catch-records/record-1/edit-start',
-      headers: { authorization: 'Bearer other-owner-token', 'if-match': '1' }
+      headers: { authorization: 'Bearer other-owner-token', 'if-match': '1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     })
 
     expect(response.statusCode).toBe(404)
@@ -2271,9 +2275,72 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     const response = await server.inject({
       method: 'POST',
       url: '/v1/catch-records/record-1/edit-start',
-      headers: { authorization: 'Bearer token-1' }
+      headers: { authorization: 'Bearer token-1' },
+      payload: { amendmentReason: 'Corrected landing weight' }
     })
 
     expect(response.statusCode).toBe(400)
+  })
+
+  test('persists the trimmed amendmentReason at the record root', async () => {
+    const { server, db } = await createTestServer()
+    db.collections['catch-records'].seed(submittedDraftDocument())
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/catch-records/record-1/edit-start',
+      headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+      payload: { amendmentReason: '  Corrected landing weight  ' }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const update =
+      db.collections['catch-records'].findOneAndUpdate.mock.calls[0][1]
+    expect(update.$set.amendmentReason).toBe('Corrected landing weight')
+  })
+
+  test.each([
+    ['is missing', undefined],
+    ['is an empty payload', {}],
+    ['is blank', { amendmentReason: '   ' }],
+    ['is longer than 200 characters', { amendmentReason: 'a'.repeat(201) }],
+    [
+      'contains non-alphanumeric characters',
+      { amendmentReason: 'bad; reason!' }
+    ],
+    ['is not a string', { amendmentReason: 12345 }],
+    ['has an unknown extra key', { amendmentReason: 'ok', extra: 'x' }]
+  ])(
+    'rejects a request whose amendmentReason %s with 400',
+    async (_name, payload) => {
+      const { server, db } = await createTestServer()
+      db.collections['catch-records'].seed(submittedDraftDocument())
+
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/catch-records/record-1/edit-start',
+        headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+        payload
+      })
+
+      expect(response.statusCode).toBe(400)
+      expect(
+        db.collections['catch-records'].findOneAndUpdate
+      ).not.toHaveBeenCalled()
+    }
+  )
+
+  test('accepts an amendmentReason of exactly 200 characters', async () => {
+    const { server, db } = await createTestServer()
+    db.collections['catch-records'].seed(submittedDraftDocument())
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/catch-records/record-1/edit-start',
+      headers: { authorization: 'Bearer token-1', 'if-match': '1' },
+      payload: { amendmentReason: 'a'.repeat(200) }
+    })
+
+    expect(response.statusCode).toBe(200)
   })
 })

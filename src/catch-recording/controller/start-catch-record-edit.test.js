@@ -10,6 +10,7 @@ import {
 } from '#/catch-recording/domain/__fixtures__/canonical-catch-record.fixtures.js'
 
 const OWNER_USER_ID = submittedExample.ownerUserId
+const AMENDMENT_REASON = 'Corrected landing weight'
 
 function matchesFilterValue(documentValue, filterValue) {
   if (
@@ -114,6 +115,7 @@ describe('#startCatchRecordEdit', () => {
       db,
       authenticationContext: authenticationContext(),
       catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
       expectedVersion: submittedExample.version
     })
 
@@ -138,6 +140,7 @@ describe('#startCatchRecordEdit', () => {
       db,
       authenticationContext: authenticationContext(completeExample.ownerUserId),
       catchRecordId: completeExample.id,
+      amendmentReason: AMENDMENT_REASON,
       expectedVersion: completeExample.version
     })
 
@@ -153,6 +156,7 @@ describe('#startCatchRecordEdit', () => {
       db,
       authenticationContext: authenticationContext(),
       catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
       expectedVersion: submittedExample.version
     })
 
@@ -168,6 +172,7 @@ describe('#startCatchRecordEdit', () => {
     expect(storedDocument.numberOfSubmissions).toBe(
       submittedExample.numberOfSubmissions
     )
+    expect(storedDocument.amendmentReason).toBe(AMENDMENT_REASON)
   })
 
   test('Should reject an already-DRAFT record (never-submitted)', async () => {
@@ -179,6 +184,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: newDraftExample.id,
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: newDraftExample.version
       })
     ).rejects.toMatchObject({
@@ -196,6 +202,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: amendedDraftExample.id,
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: amendedDraftExample.version
       })
     ).rejects.toMatchObject({ code: 'CATCH_RECORD_EDIT_START_INELIGIBLE' })
@@ -210,6 +217,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: submittedExample.id,
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: submittedExample.version + 5
       })
     ).rejects.toMatchObject({ category: 'VERSION_CONFLICT' })
@@ -223,6 +231,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: 'does-not-exist',
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: 1
       })
     ).rejects.toMatchObject({ category: 'RESOURCE_NOT_FOUND' })
@@ -237,6 +246,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext('a-different-owner'),
         catchRecordId: submittedExample.id,
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: submittedExample.version
       })
     ).rejects.toMatchObject({ category: 'RESOURCE_NOT_FOUND' })
@@ -251,6 +261,7 @@ describe('#startCatchRecordEdit', () => {
       db,
       authenticationContext: authenticationContext(),
       catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
       expectedVersion: submittedExample.version,
       idempotencyKey
     })
@@ -259,6 +270,7 @@ describe('#startCatchRecordEdit', () => {
       db,
       authenticationContext: authenticationContext(),
       catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
       expectedVersion: submittedExample.version,
       idempotencyKey
     })
@@ -274,8 +286,11 @@ describe('#startCatchRecordEdit', () => {
     const fingerprint = computeRequestFingerprint({
       operationScope: 'EDIT_START',
       idempotencyKey,
-      allowedFields: ['expectedVersion'],
-      semanticInput: { expectedVersion: submittedExample.version }
+      allowedFields: ['expectedVersion', 'amendmentReason'],
+      semanticInput: {
+        expectedVersion: submittedExample.version,
+        amendmentReason: AMENDMENT_REASON
+      }
     })
     db.collections['catch-idempotency-claims'].store.set('pending-claim', {
       _id: 'pending-claim',
@@ -293,6 +308,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: submittedExample.id,
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: submittedExample.version,
         idempotencyKey
       })
@@ -310,6 +326,7 @@ describe('#startCatchRecordEdit', () => {
         db,
         authenticationContext: authenticationContext(),
         catchRecordId: 'does-not-exist',
+        amendmentReason: AMENDMENT_REASON,
         expectedVersion: 1
       })
     ).rejects.toSatisfy(isApplicationError)
