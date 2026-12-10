@@ -117,8 +117,8 @@ export async function createServer() {
   // capabilityEnforcement - the single onPostAuth capability check for every authenticated route (route
   //                       metadata via `protectedRoute`); fails closed and refuses to start on a protected
   //                       route without a catalogue capability
-  // referenceDataPlugin  - decorates `request.referenceDataClient` with the Step 15 Reference Data
-  //                        Service client (built once from config)
+  // referenceDataPlugin  - decorates `request.referenceDataClient` with a request-scoped Reference Data
+  //                        Service client that forwards the inbound caller's Authorization header
   // catchArtifactPlugin  - decorates `request.catchArtifactStore` with the Step 33 S3-compatible
   //                        CatchArtifact storage adapter (built once from config)
   // router              - routes used in the app

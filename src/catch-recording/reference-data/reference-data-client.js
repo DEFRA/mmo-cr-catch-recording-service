@@ -17,7 +17,8 @@ import { createGetStatisticalAreaById } from './statistical-areas-client.js'
  *
  * @param {Object} [options]
  * @param {string|null} [options.baseUrl] `referenceData.baseUrl`
- * @param {string|null} [options.serviceToken] `referenceData.serviceToken`
+ * @param {string|null} [options.authorizationHeader] the inbound caller's `Authorization` header value
+ *   (forwarded unchanged to the Reference Data Service); build one client per inbound request
  * @param {number} [options.timeoutMs] `referenceData.timeoutMs`
  * @param {number} [options.retryCount] `referenceData.retryCount`
  * @param {number} [options.retryDelayMs] `referenceData.retryDelayMs`

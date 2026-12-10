@@ -183,6 +183,10 @@ areaType/parentCode/parentName/centroid` — those fields no longer exist upstre
   static, secret-sourced token (`referenceData.serviceToken`, never logged, never a placeholder default),
   matching the "shortest safe implementation" philosophy — no OAuth client-credentials dance or signed
   JWT is introduced without an approved requirement for one.
+  **Superseded:** every Reference Data Service request now forwards the inbound caller's `Authorization`
+  header unchanged (request-scoped `request.referenceDataClient`), so the Reference Data Service
+  authenticates and authorises the same user. The token is never decoded, logged, cached or stored.
+  `referenceData.serviceToken` is no longer used for outbound requests.
 - **Timeout / retry**: `referenceData.timeoutMs` (env `REFERENCE_DATA_SERVICE_TIMEOUT_MS`, default `2000`),
   one bounded retry (`referenceData.retryCount` / `REFERENCE_DATA_SERVICE_RETRY_COUNT`, default `1`,
   `referenceData.retryDelayMs` / `REFERENCE_DATA_SERVICE_RETRY_DELAY_MS`, default `100`), retrying only

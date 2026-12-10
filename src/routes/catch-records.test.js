@@ -12,7 +12,6 @@ vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
 const REFERENCE_DATA_OPTIONS = {
   baseUrl: 'https://reference-data-service.example',
-  serviceToken: 'service-token',
   timeoutMs: 1000,
   retryCount: 0,
   retryDelayMs: 0,

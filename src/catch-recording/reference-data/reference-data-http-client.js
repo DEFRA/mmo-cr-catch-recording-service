@@ -25,7 +25,8 @@ async function parseBody(response) {
 }
 
 async function sendRequest(options, { path, correlationId }) {
-  const { baseUrl, serviceToken, timeoutMs, tracingHeader, fetchFn } = options
+  const { baseUrl, authorizationHeader, timeoutMs, tracingHeader, fetchFn } =
+    options
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -33,7 +34,7 @@ async function sendRequest(options, { path, correlationId }) {
     return await fetchFn(`${baseUrl}${path}`, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${serviceToken}`,
+        Authorization: authorizationHeader,
         Accept: 'application/json',
         ...(correlationId ? { [tracingHeader]: correlationId } : {})
       },
@@ -93,9 +94,9 @@ function guardGetInput(options) {
       new Error('Reference Data Service is not configured')
     )
   }
-  if (!options.serviceToken) {
+  if (!options.authorizationHeader) {
     return dependencyUnavailableError(
-      new Error('Reference Data Service credential is not configured')
+      new Error('Reference Data Service caller credential is not available')
     )
   }
   return null
@@ -114,7 +115,8 @@ function guardGetInput(options) {
  *
  * @param {Object} [options]
  * @param {string|null} [options.baseUrl]
- * @param {string|null} [options.serviceToken]
+ * @param {string|null} [options.authorizationHeader] the inbound caller's `Authorization` header value,
+ *   forwarded unchanged; the client is request-scoped so it is never shared between callers
  * @param {number} [options.timeoutMs]
  * @param {number} [options.retryCount]
  * @param {number} [options.retryDelayMs]
@@ -125,7 +127,7 @@ function guardGetInput(options) {
  */
 export function createReferenceDataHttpClient({
   baseUrl = null,
-  serviceToken = null,
+  authorizationHeader = null,
   timeoutMs,
   retryCount = 0,
   retryDelayMs = 0,
@@ -134,7 +136,7 @@ export function createReferenceDataHttpClient({
 } = {}) {
   const options = {
     baseUrl,
-    serviceToken,
+    authorizationHeader,
     timeoutMs,
     retryCount,
     retryDelayMs,

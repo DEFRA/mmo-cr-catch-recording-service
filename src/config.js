@@ -281,7 +281,7 @@ export const config = convict({
       env: 'REFERENCE_DATA_SERVICE_URL'
     },
     serviceToken: {
-      doc: 'Catch Recording Service own service-to-service credential presented to the Reference Data Service (never the inbound caller token)',
+      doc: 'Deprecated and unused: the Reference Data Service is called with the inbound caller Authorization header, not a service credential',
       format: String,
       nullable: true,
       default: null,
