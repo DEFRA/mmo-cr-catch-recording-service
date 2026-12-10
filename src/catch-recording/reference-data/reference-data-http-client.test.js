@@ -3,12 +3,12 @@ import { createReferenceDataHttpClient } from './reference-data-http-client.js'
 import { isApplicationError } from '#/common/helpers/errors/application-error.js'
 
 const BASE_URL = 'https://reference-data-service.example'
-const SERVICE_TOKEN = 'service-token-abc'
+const AUTHORIZATION_HEADER = 'Bearer caller-token-abc'
 
 function client(overrides = {}) {
   return createReferenceDataHttpClient({
     baseUrl: BASE_URL,
-    serviceToken: SERVICE_TOKEN,
+    authorizationHeader: AUTHORIZATION_HEADER,
     timeoutMs: 1000,
     ...overrides
   })
@@ -40,7 +40,7 @@ describe('#createReferenceDataHttpClient', () => {
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({
-          Authorization: `Bearer ${SERVICE_TOKEN}`,
+          Authorization: AUTHORIZATION_HEADER,
           'x-cdp-request-id': 'trace-1'
         })
       })
@@ -73,9 +73,9 @@ describe('#createReferenceDataHttpClient', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  test('Should fail without a network call when serviceToken is not configured', async () => {
+  test('Should fail without a network call when the caller credential is not available', async () => {
     await expect(
-      client({ serviceToken: null }).get({ path: '/x' })
+      client({ authorizationHeader: undefined }).get({ path: '/x' })
     ).rejects.toSatisfy(isApplicationError)
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -138,14 +138,14 @@ describe('#createReferenceDataHttpClient', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  test('Should never leak the service token in a thrown error', async () => {
+  test('Should never leak the caller token in a thrown error', async () => {
     fetchMock.mockResponseOnce('', { status: 503 })
 
     try {
       await client({ retryCount: 0 }).get({ path: '/x' })
       throw new Error('expected get() to reject')
     } catch (error) {
-      expect(JSON.stringify(error.toJSON())).not.toContain(SERVICE_TOKEN)
+      expect(JSON.stringify(error.toJSON())).not.toContain('caller-token-abc')
     }
   })
 

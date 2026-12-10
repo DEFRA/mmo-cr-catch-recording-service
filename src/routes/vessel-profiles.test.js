@@ -12,7 +12,6 @@ vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
 const REFERENCE_DATA_OPTIONS = {
   baseUrl: 'https://reference-data-service.example',
-  serviceToken: 'service-token',
   timeoutMs: 1000,
   retryCount: 0,
   retryDelayMs: 0,
@@ -179,6 +178,46 @@ function validPortResponse() {
     active: true
   }
 }
+
+describe('Reference Data Service caller token forwarding', () => {
+  test('forwards the exact inbound Authorization header to the Reference Data Service', async () => {
+    const { server } = await createTestServer()
+    mockVesselAccess()
+
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/vessels/vessel-1/favourite-ports',
+      headers: { authorization: 'Bearer test-actor-token' }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const [, requestInit] = fetchMock.mock.calls[0]
+    expect(requestInit.headers.Authorization).toBe('Bearer test-actor-token')
+  })
+
+  test('never shares a caller token between independent concurrent requests', async () => {
+    const { server } = await createTestServer()
+    fetchMock.mockResponse(JSON.stringify({ items: [{ id: 'vessel-1' }] }))
+
+    await Promise.all(
+      ['test-actor-token', 'other-owner-token'].map((token) =>
+        server.inject({
+          method: 'GET',
+          url: '/v1/vessels/vessel-1/favourite-ports',
+          headers: { authorization: `Bearer ${token}` }
+        })
+      )
+    )
+
+    const sentHeaders = fetchMock.mock.calls.map(
+      ([, init]) => init.headers.Authorization
+    )
+    expect(sentHeaders.sort()).toEqual([
+      'Bearer other-owner-token',
+      'Bearer test-actor-token'
+    ])
+  })
+})
 
 describe('vessel favourites routes', () => {
   test('GET favourite-ports returns an empty list when no profile exists', async () => {

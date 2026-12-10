@@ -3,7 +3,7 @@ import { createReferenceDataClient } from './reference-data-client.js'
 
 const OPTIONS = {
   baseUrl: 'https://reference-data-service.example',
-  serviceToken: 'service-token',
+  authorizationHeader: 'Bearer caller-token',
   timeoutMs: 1000
 }
 
