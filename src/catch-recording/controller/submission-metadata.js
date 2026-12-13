@@ -28,6 +28,7 @@ import {
  * @param {boolean} input.isResubmission
  * @param {string} input.businessTimezone
  * @param {number|null|undefined} input.lateSubmissionThresholdDays
+ * @param {string} [input.submitterKind] the submitting actor's kind; a staff submission is always `helpline`
  * @returns {{ channel: string|null, lateSubmission: boolean, receivedAt: string|null,
  *   amendment: object|null }}
  */
@@ -36,11 +37,15 @@ export function buildSnapshotMetadata({
   submittedAt,
   isResubmission,
   businessTimezone,
-  lateSubmissionThresholdDays
+  lateSubmissionThresholdDays,
+  submitterKind
 }) {
   if (isResubmission) {
     return {
-      channel: catchRecord.channel ?? null,
+      channel:
+        submitterKind === ACTOR_KINDS.STAFF
+          ? CHANNELS.HELPLINE
+          : (catchRecord.channel ?? null),
       lateSubmission: catchRecord.lateSubmission ?? false,
       receivedAt: catchRecord.receivedAt ?? null,
       amendment: catchRecord.amendment ?? null
@@ -81,7 +86,9 @@ export function buildCommitMetadata({
   actor
 }) {
   const amendment = snapshot.amendment ?? null
-  const staffAmendment = amendment?.amendedBy?.kind === ACTOR_KINDS.STAFF
+  // The submitting actor decides the channel, so it always agrees with the snapshot's channel
+  const staffAmendment =
+    (actor ?? amendment?.amendedBy)?.kind === ACTOR_KINDS.STAFF
 
   return {
     retainedCatch: deriveRetainedCatch(catchRecord),

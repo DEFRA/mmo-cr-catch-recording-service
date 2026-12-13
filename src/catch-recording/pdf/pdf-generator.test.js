@@ -1,4 +1,5 @@
 import {
+  describeSubmissionAttribution,
   deriveVesselCategory,
   generateSubmissionReceiptPdf
 } from './pdf-generator.js'
@@ -148,5 +149,64 @@ describe('#deriveVesselCategory', () => {
 
   test('Should return null when there is no vessel', () => {
     expect(deriveVesselCategory(undefined)).toBeNull()
+  })
+})
+
+describe('#describeSubmissionAttribution', () => {
+  const amendedAt = '2030-01-01T09:00:00.000Z'
+
+  test('Should describe the channel, creator and a staff amendment without naming the staff member', () => {
+    expect(
+      describeSubmissionAttribution({
+        channel: 'helpline',
+        createdBySnapshot: { displayName: 'A Fisher' },
+        amendment: {
+          amendedBy: { kind: 'staff', id: 'staff-1', displayName: 'Helen H' },
+          amendedAt
+        }
+      })
+    ).toEqual({
+      submissionSource: expect.any(String),
+      submitterName: 'A Fisher',
+      amendedBy: 'MMO staff',
+      amendedAt
+    })
+  })
+
+  test('Should name a fisher amender', () => {
+    expect(
+      describeSubmissionAttribution({
+        amendment: {
+          amendedBy: { kind: 'user', displayName: 'A Fisher' },
+          amendedAt
+        }
+      })
+    ).toMatchObject({ amendedBy: 'A Fisher', amendedAt })
+  })
+
+  test('Should report every field as absent for an older snapshot', () => {
+    expect(describeSubmissionAttribution(newDraftExample)).toEqual({
+      submissionSource: null,
+      submitterName: null,
+      amendedBy: null,
+      amendedAt: null
+    })
+  })
+
+  test('Should still render a receipt for an amended snapshot', async () => {
+    const { body } = await generateSubmissionReceiptPdf({
+      ...newDraftExample,
+      status: 'SUBMITTED',
+      numberOfSubmissions: 2,
+      channel: 'helpline',
+      createdBySnapshot: { displayName: 'A Fisher' },
+      amendment: {
+        reason: 'Corrected',
+        amendedBy: { kind: 'staff', id: 'staff-1' },
+        amendedAt
+      }
+    })
+
+    expect(body.subarray(0, 5).toString('latin1')).toBe('%PDF-')
   })
 })

@@ -20,12 +20,15 @@ import {
 import { IDEMPOTENCY_OPERATION_SCOPES } from '#/catch-recording/persistence/idempotency-operation-scope.js'
 import { computeRequestFingerprint } from '#/catch-recording/persistence/idempotency-fingerprint.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+import { resolveRecordAccess } from './record-access.js'
 
 /**
  * Step 37: in-place amendment edit-start (`POST /v1/catch-records/{catchRecordId}/edit-start`).
  *
  * Owner-scoped, exactly like submission (amendment authorisation is ownership-gated, per
  * `docs/catch-recording-authorisation.md`'s "amendment" entry - not permission-gated like completion).
+ * A staff caller holding `catch-record.admin.amend` may also reopen any submitted record (F-5.1): the amendment
+ * is then attributed to that staff member and the write is guarded against the record's real owner.
  * The request payload carries one required `amendmentReason`, persisted at the record root and
  * overwritten by each new amendment.
  * Never clones the record - the same operational document returns to `DRAFT` in place, preserving its ID,
@@ -60,7 +63,7 @@ function editStartIneligibleError() {
 
 async function startIdempotencyClaim({
   db,
-  ownerUserId,
+  callerUserId,
   catchRecordId,
   idempotencyKey,
   expectedVersion,
@@ -74,7 +77,7 @@ async function startIdempotencyClaim({
   })
 
   const claim = await claimIdempotency(db, {
-    ownerUserId,
+    ownerUserId: callerUserId,
     operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
     idempotencyKey,
     resourceId: catchRecordId,
@@ -100,6 +103,7 @@ async function applyAmendmentStart({
   catchRecord,
   catchRecordId,
   ownerUserId,
+  callerUserId,
   expectedVersion,
   amendmentReason
 }) {
@@ -133,7 +137,7 @@ async function applyAmendmentStart({
     ownerUserId,
     eventType: CATCH_HISTORY_EVENT_TYPES.EDIT_STARTED,
     timestamp: now,
-    actorUserId: ownerUserId,
+    actorUserId: callerUserId,
     actor,
     // The amendment that will become submission `numberOfSubmissions + 1`
     metadata: {
@@ -166,7 +170,11 @@ export async function startCatchRecordEdit({
   callerSnapshot,
   idempotencyKey
 }) {
-  const ownerUserId = authenticationContext?.userId
+  const { ownerUserId, callerUserId } = await resolveRecordAccess({
+    db,
+    authenticationContext,
+    catchRecordId
+  })
 
   const catchRecord = await findCatchRecordByIdForOwner(db, {
     id: catchRecordId,
@@ -181,7 +189,7 @@ export async function startCatchRecordEdit({
   if (idempotencyKey) {
     idempotency = await startIdempotencyClaim({
       db,
-      ownerUserId,
+      callerUserId,
       catchRecordId,
       idempotencyKey,
       expectedVersion,
@@ -210,6 +218,7 @@ export async function startCatchRecordEdit({
     catchRecord,
     catchRecordId,
     ownerUserId,
+    callerUserId,
     expectedVersion,
     amendmentReason
   })
@@ -218,7 +227,7 @@ export async function startCatchRecordEdit({
 
   if (idempotencyKey) {
     await completeIdempotencyClaim(db, {
-      ownerUserId,
+      ownerUserId: callerUserId,
       operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
       idempotencyKey,
       resourceId: catchRecordId,

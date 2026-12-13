@@ -24,6 +24,7 @@ import { resolveGearsSection } from './gears/resolve-gears-section.js'
 import { reconcileGears } from './gears/reconcile-gears.js'
 import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+import { resolveRecordAccess } from './record-access.js'
 
 /**
  * Step 30: the `CatchSubmission`-equivalent complete mobile-replacement use case (`PUT
@@ -267,6 +268,7 @@ async function resolveReplacementSections({
  *   `speciesNotLanded`)
  * @param {string} input.businessTimezone
  * @param {string} [input.correlationId]
+ * @param {object} [input.callerSnapshot] trusted caller facts, for a staff caller's history actor
  * @returns {Promise<object>} the approved standard save response (Step 22)
  * @throws {ApplicationError} `RESOURCE_NOT_FOUND`, `INVALID_LIFECYCLE_TRANSITION`,
  *   `BUSINESS_VALIDATION_FAILURE`, or `VERSION_CONFLICT`
@@ -279,9 +281,15 @@ export async function replaceCatchRecord({
   expectedVersion,
   payload,
   businessTimezone,
-  correlationId
+  correlationId,
+  callerSnapshot
 }) {
-  const ownerUserId = authenticationContext?.userId
+  const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
+    db,
+    authenticationContext,
+    catchRecordId,
+    callerSnapshot
+  })
 
   const existing = await findCatchRecordByIdForOwner(db, {
     id: catchRecordId,
@@ -331,7 +339,8 @@ export async function replaceCatchRecord({
     ownerUserId,
     eventType: CATCH_HISTORY_EVENT_TYPES.COMPLETE_REPLACEMENT_SAVED,
     timestamp: now,
-    actorUserId: ownerUserId
+    actorUserId: callerUserId,
+    ...(actor ? { actor } : {})
   })
 
   return buildStandardSaveResponse(updated, null)

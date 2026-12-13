@@ -195,6 +195,102 @@ describe('endpoint-to-capability mapping', () => {
     })
   })
 
+  describe('staff access to the amendment routes', () => {
+    const STAFF_BEARER = { authorization: 'Bearer staff-token' }
+    const amendRoutes = [
+      ['PUT', '/v1/catch-records/r-1'],
+      ['PATCH', '/v1/catch-records/r-1'],
+      ['POST', '/v1/catch-records/r-1/submission'],
+      ['POST', '/v1/catch-records/r-1/edit-start']
+    ]
+
+    test.each(amendRoutes)(
+      'Should evaluate %s %s for a staff caller against admin.amend',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+        authorize.mockResolvedValue({
+          outcome: AuthorizationOutcome.DENIED,
+          reason: DenialReason.CAPABILITY_NOT_GRANTED
+        })
+
+        const response = await server.inject({
+          method,
+          url,
+          headers: STAFF_BEARER,
+          payload: { garbage: true }
+        })
+
+        expect(response.statusCode).toBe(403)
+        expect(authorize.mock.calls[0][0].kind).toBe('staff')
+        expect(authorize.mock.calls[0][1].capabilityId).toBe(
+          'catch-record.admin.amend'
+        )
+      }
+    )
+
+    test.each(amendRoutes)(
+      'Should keep evaluating %s %s for a fisher against its own capability',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+
+        await server.inject({
+          method,
+          url,
+          headers: BEARER,
+          payload: { garbage: true }
+        })
+
+        expect(authorize.mock.calls[0][1].capabilityId).not.toBe(
+          'catch-record.admin.amend'
+        )
+      }
+    )
+
+    test.each([
+      ['POST', '/v1/catch-records'],
+      ['DELETE', '/v1/catch-records/r-1'],
+      ['GET', '/v1/catch-records/r-1']
+    ])(
+      'Should leave %s %s on its fisher capability for staff, so it is refused',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+
+        await server.inject({ method, url, headers: STAFF_BEARER })
+
+        expect(authorize.mock.calls[0][1].capabilityId).toMatch(
+          /^catch-record\.(create|update|read)$/
+        )
+      }
+    )
+
+    test('Should refuse to start when a staff capability is outside the catalogue', async () => {
+      const route = {
+        method: 'POST',
+        path: '/bad-staff-capability',
+        options: protectedRoute({
+          capability: Capability.UPDATE,
+          staffCapability: AdminCapability.AMEND
+        }),
+        handler: () => 'ok'
+      }
+      route.options.app.staffCapabilityId = 'catch-record.not-approved'
+      const { server } = await createServer({ routes: [route] })
+
+      await expect(server.initialize()).rejects.toThrow(
+        /without a valid capability mapping: POST \/bad-staff-capability/
+      )
+    })
+  })
+
   test('Should no longer expose the deprecated completion route', async () => {
     const { server } = await createServer({ routes: catchRecords })
 

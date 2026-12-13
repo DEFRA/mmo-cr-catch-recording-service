@@ -101,3 +101,21 @@ call them because staff are not owner scoped.
 - No Redis or application-cache technology.
 - Step 15's Reference Data Service client, Step 16's vessel-access composition with real Reference Data
   Service resolution, and later route-specific policy composition are explicitly deferred.
+
+## Staff amendments (PRD F-5)
+
+`PUT`, `PATCH`, `POST .../submission` and `POST .../edit-start` on `/v1/catch-records/{catchRecordId}` declare a
+`staffCapability` (`catch-record.admin.amend`) alongside their fisher capability (`protectedRoute`). The capability
+enforcement plugin evaluates the staff capability for a staff caller and the fisher capability for a user caller;
+a startup check rejects an uncatalogued `staffCapability`. `POST` create, `DELETE` abandon and all fisher `GET`
+routes have no staff capability, so staff are refused (`CALLER_KIND_NOT_PERMITTED`, `403`).
+
+`resolveRecordAccess` (`src/catch-recording/controller/record-access.js`) then resolves the record owner: a fisher is
+the owner; for staff the record is loaded by id (`404 CATCH_RECORD_NOT_FOUND` when absent) and must have been
+submitted at least once (`403 ADMIN_ACTION_NOT_PERMITTED` for a never-submitted draft). Persistence keeps using the
+record owner; idempotency claims are scoped to the caller. Staff attribution lives in `amendment.amendedBy`,
+`submissions[].actor` and the history `actor` / `actorUserId`; the root and snapshot `submittedBy` / `updatedBy` stay
+the owner so fisher reads never reveal a staff id. Fisher history and the PDF show `MMO staff`, and the owner JSON
+download redacts the staff identity (see `docs/catch-recording-artifacts.md`). A staff resubmission is recorded on
+the `helpline` channel. Staff-token access to the Reference Data Service for resubmission revalidation, and the
+business approval of staff attribution (PRD §11), are open.

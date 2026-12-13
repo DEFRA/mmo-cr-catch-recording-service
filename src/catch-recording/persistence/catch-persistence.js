@@ -136,9 +136,9 @@ export async function findCatchRecordByReference(db, { catchRecordReference }) {
 
 /**
  * Trusted-internal, exact-match retrieval by canonical internal ID alone — **not** owner-scoped.
- * Formerly reserved for the restricted completion endpoint, which has been removed as deprecated; this
- * primitive currently has no caller. Must never be exposed directly to an HTTP route or used by any
- * ownership-scoped operation.
+ * Its only caller is `resolveRecordAccess`, which uses it solely for a staff caller that the capability
+ * layer has already admitted (`catch-record.admin.amend`). Must never be exposed directly to an HTTP route
+ * or used by any ownership-scoped fisher operation.
  *
  * @param {import('mongodb').Db} db
  * @param {{ id: string }} params

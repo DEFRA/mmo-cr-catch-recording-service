@@ -38,6 +38,7 @@ import {
   buildSnapshotMetadata,
   buildCommitMetadata
 } from './submission-metadata.js'
+import { resolveRecordAccess } from './record-access.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { refreshCatchEntries } from './catch-entry-refresh.js'
 
@@ -92,7 +93,7 @@ function submissionValidationError(issues) {
 
 async function startIdempotencyClaim({
   db,
-  ownerUserId,
+  callerUserId,
   catchRecordId,
   idempotencyKey,
   operationScope,
@@ -106,7 +107,7 @@ async function startIdempotencyClaim({
   })
 
   const claim = await claimIdempotency(db, {
-    ownerUserId,
+    ownerUserId: callerUserId,
     operationScope,
     idempotencyKey,
     resourceId: catchRecordId,
@@ -239,6 +240,7 @@ async function resolveSubmissionSnapshot({
 async function checkIdempotencyReplay({
   db,
   ownerUserId,
+  callerUserId,
   catchRecordId,
   idempotencyKey,
   isResubmission,
@@ -250,7 +252,7 @@ async function checkIdempotencyReplay({
 
   const idempotency = await startIdempotencyClaim({
     db,
-    ownerUserId,
+    callerUserId,
     catchRecordId,
     idempotencyKey,
     operationScope: isResubmission
@@ -414,7 +416,7 @@ async function commitSubmission({
       ? CATCH_HISTORY_EVENT_TYPES.RESUBMITTED
       : CATCH_HISTORY_EVENT_TYPES.SUBMITTED,
     timestamp: snapshot.submittedAt,
-    actorUserId: ownerUserId,
+    actorUserId: actor.id,
     actor,
     channel: commitMetadata.submissionEntry.channel ?? undefined,
     metadata: { submissionNumber }
@@ -445,6 +447,7 @@ async function commitSubmission({
 async function loadSubmissionContext({
   db,
   ownerUserId,
+  callerUserId,
   catchRecordId,
   idempotencyKey,
   expectedVersion
@@ -466,6 +469,7 @@ async function loadSubmissionContext({
   const { idempotency, replayResponse } = await checkIdempotencyReplay({
     db,
     ownerUserId,
+    callerUserId,
     catchRecordId,
     idempotencyKey,
     isResubmission,
@@ -489,13 +493,13 @@ async function finaliseSubmission({
   idempotency,
   isResubmission,
   catchRecordId,
-  ownerUserId
+  callerUserId
 }) {
   const response = buildSubmissionResponse(updated)
 
   if (idempotencyKey) {
     await completeIdempotencyClaim(db, {
-      ownerUserId,
+      ownerUserId: callerUserId,
       operationScope: isResubmission
         ? IDEMPOTENCY_OPERATION_SCOPES.RESUBMISSION
         : IDEMPOTENCY_OPERATION_SCOPES.SUBMISSION,
@@ -542,11 +546,15 @@ export async function submitCatchRecord({
   correlationId,
   logger
 }) {
-  const ownerUserId = authenticationContext?.userId
+  const { ownerUserId, callerUserId, isStaff } = await resolveRecordAccess({
+    db,
+    authenticationContext,
+    catchRecordId
+  })
   const target = { db, ownerUserId, catchRecordId, expectedVersion }
 
   const { catchRecord, isResubmission, idempotency, replayResponse } =
-    await loadSubmissionContext({ ...target, idempotencyKey })
+    await loadSubmissionContext({ ...target, callerUserId, idempotencyKey })
 
   if (replayResponse) {
     return replayResponse
@@ -575,7 +583,8 @@ export async function submitCatchRecord({
       metadataRules: {
         isResubmission,
         businessTimezone,
-        lateSubmissionThresholdDays
+        lateSubmissionThresholdDays,
+        submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
       }
     }
   )
@@ -610,6 +619,6 @@ export async function submitCatchRecord({
     idempotency,
     isResubmission,
     catchRecordId,
-    ownerUserId
+    callerUserId
   })
 }

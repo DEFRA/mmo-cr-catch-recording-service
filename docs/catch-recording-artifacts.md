@@ -90,9 +90,15 @@ Details and Amendment Details (original vs amended, current version, amended dat
 
 Derived values: **vessel category** is derived from the snapshotted overall length (`Under 10m` below 10
 metres, otherwise `10m and over`); **receipt date/time** equals `submittedAt`; a record is **amended**
-when `numberOfSubmissions` is greater than 1. Fields with no source yet — submission source, submitter
-name/address, retained weight and the amending user's name (the snapshot holds only the user ID) — render
-as `Not provided`. A pragmatic, configurable rendering-safety bound (`maxPdfRenderedItems`) limits how
+when `numberOfSubmissions` is greater than 1. Submission Details show the **submission source** (the
+snapshot `channel`, for example `Mobile app` or `Helpline`) and the **submitter name** (`createdBySnapshot.displayName`,
+the trip creator). Amendment Details show `amendment.amendedAt` and the amender: the user's display name
+for a fisher amendment, and `MMO staff` for a staff amendment (the staff member is never named on the
+receipt). The retained weight column reads `weightAboveMinimumKg`. Fields a snapshot does not hold —
+older snapshots pre-date these attributes, and the submitter address has no source — render as
+`Not provided`; historical PDFs are never regenerated. The owner JSON snapshot download replaces a staff
+`amendment.amendedBy` with `{ kind: "staff", id: null, displayName: "MMO staff", role: null }` at read time
+(the stored snapshot is unchanged and staff keep the full snapshot). A pragmatic, configurable rendering-safety bound (`maxPdfRenderedItems`) limits how
 many gear/species entries are rendered — approved as a safety control, never a completeness rule.
 
 ## PDF accessibility (known limitation)

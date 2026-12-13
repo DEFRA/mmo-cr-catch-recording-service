@@ -7,6 +7,7 @@ import {
   authorizerUnavailableError,
   missingMappingError
 } from '#/authorization/authorization-errors.js'
+import { CallerKind } from '#/authentication/entra/entra-tenants.js'
 import { AuthorizationOutcome } from '#/authorization/capability-authorizer.js'
 import { readRouteAuthorization } from '#/authorization/protected-route.js'
 
@@ -32,13 +33,18 @@ function describeInvalidRoutes(server) {
     .table()
     .filter((route) => isProtected(route))
     .filter((route) => {
-      const { capability, vesselIdParam, additionalCapabilitiesValid } =
-        readRouteAuthorization(route)
+      const {
+        capability,
+        vesselIdParam,
+        additionalCapabilitiesValid,
+        staffCapabilityValid
+      } = readRouteAuthorization(route)
       const strategies = route.settings.auth.strategies ?? []
 
       return (
         !capability ||
         !additionalCapabilitiesValid ||
+        !staffCapabilityValid ||
         strategies.length !== 1 ||
         strategies[0] !== ENTRA_AUTH_STRATEGY ||
         (vesselIdParam !== undefined &&
@@ -91,8 +97,18 @@ export const capabilityEnforcement = {
           return h.continue
         }
 
-        const { capability, vesselIdParam, additionalCapabilities } =
-          readRouteAuthorization(request)
+        const {
+          capability: routeCapability,
+          vesselIdParam,
+          additionalCapabilities,
+          staffCapability
+        } = readRouteAuthorization(request)
+        const user = getAuthenticatedUser(request)
+        // A route shared with staff checks the staff capability for a staff caller
+        const capability =
+          user?.kind === CallerKind.STAFF && staffCapability
+            ? staffCapability
+            : routeCapability
         if (!capability) {
           reportMissingMapping(server)
           throw missingMappingError()
@@ -114,7 +130,7 @@ export const capabilityEnforcement = {
         let decision
         for (const required of [capability, ...additionalCapabilities]) {
           decision = await server.capabilityAuthorizer.authorize(
-            getAuthenticatedUser(request),
+            user,
             required,
             { vesselId, correlationId: getTraceId() }
           )

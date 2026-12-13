@@ -153,6 +153,13 @@ sequence. None of it appears in the fisher API. `CHANNEL_CLIENT_MAP` (client reg
 and `LATE_SUBMISSION_THRESHOLD_DAYS` (unset means never late) configure it; see
 [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Staff amendments
+
+A staff caller holding `catch-record.admin.amend` can amend and resubmit a record that has been submitted at least
+once through the existing `PUT`, `PATCH`, `POST .../submission` and `POST .../edit-start` routes. The amendment is
+attributed to the staff member (recorded on the `helpline` channel), the record keeps its owner, and fisher
+responses show only `MMO staff`. See [`docs/catch-recording-authorisation.md`](./docs/catch-recording-authorisation.md).
+
 ### Admin metadata migration
 
 One-off, resumable scripts back-fill the admin metadata on records submitted earlier:

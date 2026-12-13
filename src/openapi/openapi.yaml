@@ -193,7 +193,8 @@ paths:
       summary: Complete mobile replacement of client-owned content
       description: >-
         Replaces every client-owned section in one request. Requires `If-Match` with the record's
-        current `version`. Maximum payload size 1 MiB.
+        current `version`. Maximum payload size 1 MiB. Also callable by MMO staff holding
+        `catch-record.admin.amend` on a submitted record (see `startCatchRecordEdit`).
       parameters:
         - $ref: '#/components/parameters/IfMatchHeader'
       requestBody:
@@ -309,7 +310,10 @@ paths:
       summary: Submit the Catch Record
       description: >-
         Generates the immutable JSON snapshot and PDF receipt for this submission. Requires
-        `If-Match`. Safe to replay with the same `Idempotency-Key`.
+        `If-Match`. Safe to replay with the same `Idempotency-Key`. Also callable by MMO staff
+        holding `catch-record.admin.amend` to resubmit an amended record (see
+        `startCatchRecordEdit`); the owner JSON snapshot download then reports the amender only as
+        `MMO staff`.
       parameters:
         - $ref: '#/components/parameters/CatchRecordIdPath'
         - $ref: '#/components/parameters/IfMatchHeader'
@@ -409,7 +413,13 @@ paths:
         `If-Match` and a JSON body with a required `amendmentReason`, which is stored at the root of
         the Catch Record. Safe to replay with the same `Idempotency-Key` and identical body.
         Amendment saves reuse the `PATCH` section-save operation; resubmission reuses the
-        submission operation.
+        submission operation. A caller from the MMO staff tenant holding
+        `catch-record.admin.amend` may call this operation (and the `PUT`, `PATCH` and
+        submission operations) on a record that has been submitted at least once, whatever its
+        owner. The amendment is attributed to the staff member, the owner stays the record owner
+        and the resubmission is recorded on the `helpline` channel. A staff caller on a
+        never-submitted record receives `403 ADMIN_ACTION_NOT_PERMITTED`. Fisher responses never
+        expose the staff identity.
       parameters:
         - $ref: '#/components/parameters/CatchRecordIdPath'
         - $ref: '#/components/parameters/IfMatchHeader'
@@ -430,6 +440,7 @@ paths:
               schema: { $ref: '#/components/schemas/StandardSaveResponse' }
         '400': { $ref: '#/components/responses/BadRequestError' }
         '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '409':
           description: >-

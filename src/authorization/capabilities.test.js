@@ -105,7 +105,9 @@ describe('#protectedRoute', () => {
       capability: Capability.UPDATE,
       vesselIdParam: 'vesselId',
       additionalCapabilities: [],
-      additionalCapabilitiesValid: true
+      additionalCapabilitiesValid: true,
+      staffCapability: null,
+      staffCapabilityValid: true
     })
   })
 
@@ -114,7 +116,9 @@ describe('#protectedRoute', () => {
       capability: null,
       vesselIdParam: undefined,
       additionalCapabilities: [],
-      additionalCapabilitiesValid: true
+      additionalCapabilitiesValid: true,
+      staffCapability: null,
+      staffCapabilityValid: true
     })
   })
 })

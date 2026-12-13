@@ -17,7 +17,7 @@ import { listSubmissionArtifacts } from '#/catch-recording/controller/list-submi
 import { retrieveSubmissionArtifact } from '#/catch-recording/controller/retrieve-submission-artifact.js'
 import { getCallerSnapshot } from './caller-snapshot.js'
 import { CHANNEL_VALUES } from '#/catch-recording/domain/channel-policy.js'
-import { Capability } from '#/authorization/capabilities.js'
+import { AdminCapability, Capability } from '#/authorization/capabilities.js'
 import { protectedRoute } from '#/authorization/protected-route.js'
 import { startCatchRecordEdit } from '#/catch-recording/controller/start-catch-record-edit.js'
 import { MAX_IDEMPOTENCY_KEY_LENGTH } from '#/catch-recording/persistence/idempotency-key.js'
@@ -173,6 +173,7 @@ async function replaceCatchRecordHandler(request, h) {
     expectedVersion: Number(request.headers['if-match']),
     payload: request.payload,
     businessTimezone: config.get('businessTimezone'),
+    callerSnapshot: getCallerSnapshot(request),
     correlationId: getTraceId()
   })
 
@@ -217,6 +218,7 @@ async function saveCatchRecordSectionHandler(request, h) {
     section: request.payload.section,
     data: request.payload.data,
     businessTimezone: config.get('businessTimezone'),
+    callerSnapshot: getCallerSnapshot(request),
     correlationId: getTraceId()
   })
 
@@ -370,7 +372,10 @@ export const catchRecords = [
     method: 'PUT',
     path: CATCH_RECORD_PATH,
     options: {
-      ...protectedRoute({ capability: Capability.UPDATE }),
+      ...protectedRoute({
+        capability: Capability.UPDATE,
+        staffCapability: AdminCapability.AMEND
+      }),
       payload: { maxBytes: MAX_COMPLETE_REPLACEMENT_PAYLOAD_BYTES },
       validate: {
         params: catchRecordIdParamsSchema,
@@ -408,7 +413,10 @@ export const catchRecords = [
     method: 'PATCH',
     path: CATCH_RECORD_PATH,
     options: {
-      ...protectedRoute({ capability: Capability.UPDATE }),
+      ...protectedRoute({
+        capability: Capability.UPDATE,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: expectedVersionHeadersSchema,
@@ -421,7 +429,10 @@ export const catchRecords = [
     method: 'POST',
     path: `${CATCH_RECORD_PATH}/submission`,
     options: {
-      ...protectedRoute({ capability: Capability.SUBMIT }),
+      ...protectedRoute({
+        capability: Capability.SUBMIT,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: submissionHeadersSchema
@@ -455,7 +466,10 @@ export const catchRecords = [
     method: 'POST',
     path: `${CATCH_RECORD_PATH}/edit-start`,
     options: {
-      ...protectedRoute({ capability: Capability.AMEND }),
+      ...protectedRoute({
+        capability: Capability.AMEND,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: submissionHeadersSchema,

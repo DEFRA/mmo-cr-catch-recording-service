@@ -2382,6 +2382,58 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
   })
 })
 
+describe('staff amendments through the fisher routes', () => {
+  const STAFF_HEADERS = {
+    authorization: 'Bearer staff-token',
+    'if-match': '1'
+  }
+
+  test('lets a staff caller start an edit on a submitted record owned by someone else', async () => {
+    const { server, db } = await createTestServer()
+    db.collections['catch-records'].seed(submittedDraftDocument())
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/catch-records/record-1/edit-start',
+      headers: STAFF_HEADERS,
+      payload: { amendmentReason: 'Fisher phoned in a correction' }
+    })
+
+    expect(response.statusCode).toBe(200)
+    const body = JSON.parse(response.payload)
+    expect(body.status).toBe('DRAFT')
+    expect(JSON.stringify(body)).not.toContain('staff-1')
+    const { $set } =
+      db.collections['catch-records'].findOneAndUpdate.mock.calls[0][1]
+    expect($set.amendment.amendedBy).toMatchObject({
+      kind: 'staff',
+      id: 'staff-1'
+    })
+  })
+
+  test('refuses a staff caller on a never-submitted draft with ADMIN_ACTION_NOT_PERMITTED', async () => {
+    const { server, db } = await createTestServer()
+    db.collections['catch-records'].seed({
+      ...submittedDraftDocument(),
+      status: 'DRAFT',
+      numberOfSubmissions: 0
+    })
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/catch-records/record-1/edit-start',
+      headers: STAFF_HEADERS,
+      payload: { amendmentReason: 'Fisher phoned in a correction' }
+    })
+
+    expect(response.statusCode).toBe(403)
+    expect(JSON.parse(response.payload).code).toBe('ADMIN_ACTION_NOT_PERMITTED')
+    expect(
+      db.collections['catch-records'].findOneAndUpdate
+    ).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /v1/catch-records/{catchRecordId}/history query', () => {
   test.each([
     '?limit=5&page=1',

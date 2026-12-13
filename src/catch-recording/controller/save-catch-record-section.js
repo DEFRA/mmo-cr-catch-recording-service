@@ -24,6 +24,7 @@ import { resolveGearsSection } from './gears/resolve-gears-section.js'
 import { reconcileGears } from './gears/reconcile-gears.js'
 import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+import { resolveRecordAccess } from './record-access.js'
 
 /**
  * Step 20 (generic section PATCH pipeline) + Step 21 (trip, ports, and pair-fishing section handlers),
@@ -257,6 +258,7 @@ async function resolveSectionValue({
  * @param {unknown} input.data the client-supplied section payload
  * @param {string} input.businessTimezone
  * @param {string} [input.correlationId]
+ * @param {object} [input.callerSnapshot] trusted caller facts, for a staff caller's history actor
  * @returns {Promise<object>} the approved standard save response (Step 22)
  */
 export async function saveCatchRecordSection({
@@ -268,13 +270,19 @@ export async function saveCatchRecordSection({
   section,
   data,
   businessTimezone,
-  correlationId
+  correlationId,
+  callerSnapshot
 }) {
   if (!SECTION_ALLOW_LIST.includes(section)) {
     throw unsupportedSectionError()
   }
 
-  const ownerUserId = authenticationContext?.userId
+  const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
+    db,
+    authenticationContext,
+    catchRecordId,
+    callerSnapshot
+  })
   const normalise = SECTION_NORMALISERS[section]
   const validate = SECTION_VALIDATORS[section]
 
@@ -333,7 +341,8 @@ export async function saveCatchRecordSection({
     ownerUserId,
     eventType,
     timestamp: now,
-    actorUserId: ownerUserId,
+    actorUserId: callerUserId,
+    ...(actor ? { actor } : {}),
     metadata: { section }
   })
 
