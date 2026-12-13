@@ -224,7 +224,9 @@ describe('#architecture-boundary (persistence)', () => {
     expect(exportedFunctionNames.sort()).toEqual([
       'appendCatchHistoryEvent',
       'ensureCatchHistoryIndexes',
-      'listCatchHistoryEventsForOwner'
+      'listCatchHistoryEventsForOwner',
+      'listCatchHistoryPageForAdmin',
+      'listCatchHistoryPageForOwner'
     ])
   })
 

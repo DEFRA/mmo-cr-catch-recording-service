@@ -497,4 +497,325 @@ describe('#admin-catch-records routes (MongoDB-backed)', () => {
       expect(response.statusCode).toBe(404)
     })
   })
+
+  describe('Step 05: submissions, artifacts and history', () => {
+    const REFERENCE = 'GBR-A-051026-000001'
+    const base = `/v1/admin/catch-records/${REFERENCE}`
+    const staffActor = {
+      kind: 'staff',
+      id: 'staff-1',
+      displayName: 'Jo Smith',
+      role: 'Helpline'
+    }
+
+    function submissionEntry(number, overrides = {}) {
+      return {
+        number,
+        submittedAt: `2026-10-0${number + 4}T10:00:00Z`,
+        receivedAt: `2026-10-0${number + 4}T10:01:00Z`,
+        actor: { kind: 'user', id: 'user-1', displayName: 'Alex Fisher' },
+        channel: 'app',
+        amendment: null,
+        lateSubmission: false,
+        ...overrides
+      }
+    }
+
+    function historyEvent(index, eventType, overrides = {}) {
+      return {
+        _id: `h-${index}`,
+        catchRecordId: 'r-1',
+        ownerUserId: 'user-1',
+        eventType,
+        timestamp: `2026-10-05T10:0${index}:00Z`,
+        actorUserId: 'user-1',
+        sequence: index,
+        actor: { kind: 'user', id: 'user-1', displayName: 'Alex Fisher' },
+        ...overrides
+      }
+    }
+
+    beforeEach(async () => {
+      await seedRecord({
+        id: 'r-1',
+        reference: REFERENCE,
+        numberOfSubmissions: 4,
+        snapshots: [{}, {}, {}, {}]
+      })
+      await db.collection(CATCH_RECORD_COLLECTION).updateOne(
+        { _id: 'r-1' },
+        {
+          $set: {
+            submissions: [
+              submissionEntry(1),
+              submissionEntry(2, {
+                channel: 'helpline',
+                actor: staffActor,
+                amendment: {
+                  amendmentNumber: 1,
+                  reason: 'Wrong species',
+                  actor: staffActor
+                }
+              }),
+              submissionEntry(3),
+              submissionEntry(4)
+            ],
+            artifacts: [1, 2, 3, 4].flatMap((submissionNumber) => [
+              { submissionNumber, type: ARTIFACT_TYPES.JSON_SNAPSHOT },
+              ...(submissionNumber === 4
+                ? []
+                : [{ submissionNumber, type: ARTIFACT_TYPES.PDF_RECEIPT }])
+            ])
+          }
+        }
+      )
+      await db.collection('catch-record-history').deleteMany({})
+    })
+
+    afterEach(async () => {
+      await db.collection('catch-record-history').deleteMany({})
+    })
+
+    describe('GET .../submissions', () => {
+      test('Should list every submission newest first with labels, actors, amendments and artifacts', async () => {
+        const response = await get(`${base}/submissions`)
+        const { items } = JSON.parse(response.payload)
+
+        expect(response.statusCode).toBe(200)
+        expect(response.headers['cache-control']).toContain('no-store')
+        expect(items.map((item) => item.number)).toEqual([4, 3, 2, 1])
+        expect(items[0]).toMatchObject({
+          label: 'Amendment 3',
+          isCurrent: true,
+          isOriginal: false,
+          artifacts: { json: true, pdf: false }
+        })
+        expect(items[2]).toMatchObject({
+          number: 2,
+          channel: 'helpline',
+          amendmentReason: 'Wrong species',
+          submittedBy: { kind: 'staff', displayName: 'Jo Smith' },
+          artifacts: { json: true, pdf: true }
+        })
+        expect(items[3]).toMatchObject({
+          label: 'Original record',
+          isOriginal: true
+        })
+      })
+
+      test('Should degrade to null fields for a record not yet back-filled', async () => {
+        await db
+          .collection(CATCH_RECORD_COLLECTION)
+          .updateOne({ _id: 'r-1' }, { $unset: { submissions: '' } })
+
+        const { items } = JSON.parse((await get(`${base}/submissions`)).payload)
+
+        expect(items).toHaveLength(4)
+        expect(items[0]).toMatchObject({
+          submittedAt: null,
+          submittedBy: null,
+          channel: null,
+          amendment: null
+        })
+      })
+
+      test('Should answer 404 for an unknown reference and 400 for a malformed one', async () => {
+        expect(
+          (await get('/v1/admin/catch-records/GBR-A-000000-000000/submissions'))
+            .statusCode
+        ).toBe(404)
+        expect(
+          (await get('/v1/admin/catch-records/not-a-reference/submissions'))
+            .statusCode
+        ).toBe(400)
+      })
+    })
+
+    describe('artifact downloads', () => {
+      beforeEach(() => {
+        for (const [submissionNumber, type, text] of [
+          [2, ARTIFACT_TYPES.PDF_RECEIPT, '%PDF-1.7 receipt'],
+          [2, ARTIFACT_TYPES.JSON_SNAPSHOT, '{"a":1}']
+        ]) {
+          artifactStore.objects.set(
+            buildArtifactKey({ catchRecordId: 'r-1', submissionNumber, type }),
+            Buffer.from(text)
+          )
+        }
+      })
+
+      test('Should stream the stored PDF with download headers', async () => {
+        const response = await get(`${base}/submissions/2/pdf`)
+
+        expect(response.statusCode).toBe(200)
+        expect(response.headers['content-type']).toContain('application/pdf')
+        expect(response.headers['content-disposition']).toMatch(
+          /^attachment; filename="[^"]+"$/
+        )
+        expect(response.headers['cache-control']).toContain('no-store')
+        expect(response.payload).toBe('%PDF-1.7 receipt')
+      })
+
+      test('Should stream the stored JSON snapshot', async () => {
+        const response = await get(`${base}/submissions/2/json`)
+
+        expect(response.statusCode).toBe(200)
+        expect(response.headers['content-type']).toContain('application/json')
+        expect(response.payload).toBe('{"a":1}')
+      })
+
+      test('Should require the export capability while the list stays readable (AC-4.2)', async () => {
+        authorize.mockImplementation(async (_credentials, request) =>
+          request.capabilityId === 'catch-record.admin.export'
+            ? {
+                outcome: AuthorizationOutcome.DENIED,
+                reason: DenialReason.CAPABILITY_NOT_GRANTED
+              }
+            : { outcome: AuthorizationOutcome.ALLOWED }
+        )
+
+        expect((await get(`${base}/submissions/2/pdf`)).statusCode).toBe(403)
+        expect((await get(`${base}/submissions/2/json`)).statusCode).toBe(403)
+        expect((await get(`${base}/submissions`)).statusCode).toBe(200)
+      })
+
+      test('Should answer 404 ARTIFACT_NOT_AVAILABLE when the artifact is absent from the metadata', async () => {
+        const response = await get(`${base}/submissions/4/pdf`)
+
+        expect(response.statusCode).toBe(404)
+        expect(JSON.parse(response.payload).code).toBe('ARTIFACT_NOT_AVAILABLE')
+      })
+
+      test('Should answer 404 ARTIFACT_NOT_AVAILABLE when the stored object is missing', async () => {
+        artifactStore.objects.clear()
+
+        const response = await get(`${base}/submissions/2/pdf`)
+
+        expect(response.statusCode).toBe(404)
+        expect(JSON.parse(response.payload).code).toBe('ARTIFACT_NOT_AVAILABLE')
+      })
+
+      test.each(['0', '1001', 'x'])(
+        'Should reject the submission number %s with 400',
+        async (number) => {
+          expect(
+            (await get(`${base}/submissions/${number}/pdf`)).statusCode
+          ).toBe(400)
+        }
+      )
+    })
+
+    describe('GET .../history', () => {
+      beforeEach(async () => {
+        await db.collection('catch-record-history').insertMany([
+          historyEvent(1, 'DRAFT_CREATED'),
+          historyEvent(2, 'SECTION_SAVED'),
+          historyEvent(3, 'SUBMITTED', { channel: 'app' }),
+          historyEvent(4, 'COMPLETED', {
+            actorUserId: 'system',
+            actor: { kind: 'system', id: 'system' }
+          }),
+          historyEvent(5, 'EDIT_STARTED'),
+          historyEvent(6, 'AMENDMENT_SECTION_SAVED'),
+          historyEvent(7, 'RESUBMITTED', {
+            actorUserId: 'staff-1',
+            actor: staffActor,
+            metadata: { amendmentNumber: 1, reason: 'Wrong species' }
+          })
+        ])
+      })
+
+      test('Should show the newest action first and omit draft-editing events (AC-6.1)', async () => {
+        const response = await get(`${base}/history?pageSize=10`)
+        const body = JSON.parse(response.payload)
+
+        expect(response.statusCode).toBe(200)
+        expect(response.headers['cache-control']).toContain('no-store')
+        expect(body.items.map((item) => item.action.code)).toEqual([
+          'TRIP_AMENDED',
+          'TRIP_AMENDMENT_STARTED',
+          'TRIP_RECEIVED',
+          'TRIP_SUBMITTED',
+          'TRIP_CREATED'
+        ])
+        expect(body.items[0]).toMatchObject({
+          action: { text: 'Amendment 1: Wrong species' },
+          actor: { kind: 'staff', displayName: 'Jo Smith' },
+          details: { amendmentNumber: 1, reason: 'Wrong species' }
+        })
+        expect(body.items[3].action.text).toBe('Trip submitted via App')
+        expect(body.items[2].action.text).toBe('Trip received')
+      })
+
+      test('Should paginate with totals and a default page size of 5 (AC-6.3)', async () => {
+        const first = JSON.parse((await get(`${base}/history`)).payload)
+        const second = JSON.parse(
+          (await get(`${base}/history?page=2&pageSize=2`)).payload
+        )
+
+        expect(first).toMatchObject({
+          page: 1,
+          pageSize: 5,
+          totalItems: 5,
+          totalPages: 1
+        })
+        expect(second).toMatchObject({
+          page: 2,
+          pageSize: 2,
+          totalItems: 5,
+          totalPages: 3
+        })
+        expect(second.items.map((item) => item.action.code)).toEqual([
+          'TRIP_RECEIVED',
+          'TRIP_SUBMITTED'
+        ])
+      })
+
+      test('Should read legacy events without sequence or actor as a user actor (AC-6.5)', async () => {
+        await db.collection('catch-record-history').deleteMany({})
+        await db.collection('catch-record-history').insertOne({
+          _id: 'legacy-1',
+          catchRecordId: 'r-1',
+          ownerUserId: 'user-1',
+          eventType: 'SUBMITTED',
+          timestamp: '2026-10-05T10:00:00Z',
+          actorUserId: 'user-1'
+        })
+
+        const { items } = JSON.parse((await get(`${base}/history`)).payload)
+
+        expect(items).toHaveLength(1)
+        expect(items[0].actor).toMatchObject({ kind: 'user', id: 'user-1' })
+        expect(items[0].details.reason).toBeUndefined()
+      })
+
+      test('Should require catch-record.admin.read-history (AC-6.2)', async () => {
+        authorize.mockResolvedValue({
+          outcome: AuthorizationOutcome.DENIED,
+          reason: DenialReason.CAPABILITY_NOT_GRANTED
+        })
+
+        const response = await get(`${base}/history`)
+
+        expect(response.statusCode).toBe(403)
+        expect(authorize.mock.calls[0][1].capabilityId).toBe(
+          'catch-record.admin.read-history'
+        )
+      })
+
+      test.each(['page=0', 'pageSize=101', 'pageSize=0'])(
+        'Should reject the query %s with 400',
+        async (query) => {
+          expect((await get(`${base}/history?${query}`)).statusCode).toBe(400)
+        }
+      )
+
+      test('Should answer 404 for an unknown reference', async () => {
+        expect(
+          (await get('/v1/admin/catch-records/GBR-A-000000-000000/history'))
+            .statusCode
+        ).toBe(404)
+      })
+    })
+  })
 })

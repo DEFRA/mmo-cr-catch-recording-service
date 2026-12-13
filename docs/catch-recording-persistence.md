@@ -608,3 +608,12 @@ cache, no business operation that emits any of the eight event types (those are 
   edit-start, amendment, and resubmission operations (beyond the two approved fields above).
 - Any retention policy — none is approved yet.
 - Administrative audit browsing — remains out of scope.
+
+### Admin UI Support: history pages
+
+`listCatchHistoryPageForAdmin` (staff timeline: any owner, visible event types only, newest first by
+`sequence`, then `timestamp`, then `_id`) and `listCatchHistoryPageForOwner` (fisher pagination: owner in the
+filter, oldest first) page with `skip`/`limit` plus `countDocuments` on a `secondaryPreferred` read. Events
+without a `sequence` (legacy) sort after sequenced ones in the descending staff view. Offset paging can shift
+between pages if events are appended while a client is paging; no cursor is offered. Both functions are
+read-only and use the existing history indexes.

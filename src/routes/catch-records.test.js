@@ -2381,3 +2381,23 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     expect(response.statusCode).toBe(200)
   })
 })
+
+describe('GET /v1/catch-records/{catchRecordId}/history query', () => {
+  test.each([
+    '?limit=5&page=1',
+    '?limit=5&pageSize=5',
+    '?page=0',
+    '?pageSize=101',
+    '?page=x'
+  ])('rejects the invalid history query %s with 400', async (query) => {
+    const { server } = await createTestServer()
+
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/catch-records/record-1/history${query}`,
+      headers: { authorization: 'Bearer token-1' }
+    })
+
+    expect(response.statusCode).toBe(400)
+  })
+})

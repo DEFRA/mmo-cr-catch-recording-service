@@ -144,6 +144,17 @@ function toPortView(port) {
   return port ?? null
 }
 
+/** @param {object|null|undefined} amendment the stored amendment object */
+export function toAmendmentView(amendment) {
+  return amendment
+    ? {
+        reason: amendment.reason ?? null,
+        amendedBy: amendment.amendedBy ?? null,
+        amendedAt: amendment.amendedAt ?? null
+      }
+    : null
+}
+
 /**
  * The detail read model for one submission, built from that submission's immutable stored snapshot
  * (never current draft state, F-3.5); fields an older snapshot lacks are `null`.
@@ -170,13 +181,7 @@ export function toAdminDetail({ catchRecord, snapshot, submissionNumber }) {
     displayStatus: deriveAdminDisplayStatus(catchRecord),
     lateSubmission: catchRecord.lateSubmission ?? false,
     amended: submissions > 1,
-    amendment: amendment
-      ? {
-          reason: amendment.reason ?? null,
-          amendedBy: amendment.amendedBy ?? null,
-          amendedAt: amendment.amendedAt ?? null
-        }
-      : null,
+    amendment: toAmendmentView(amendment),
     amendmentInProgress: isAmendmentInProgress(catchRecord),
     channel: snapshot.channel ?? null,
     createdBy: toCreatedByView(

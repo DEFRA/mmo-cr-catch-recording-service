@@ -119,20 +119,26 @@ async function retrieveCatchRecordHandler(request, h) {
   return h.response(response).code(HTTP_STATUS_OK)
 }
 
+// `limit` is the original form and is mutually exclusive with the additive `page`/`pageSize` form (F-6.4)
 const catchRecordHistoryQuerySchema = Joi.object({
-  limit: Joi.number()
-    .integer()
-    .min(1)
-    .max(MAX_LIST_QUERY_LIMIT)
-    .default(DEFAULT_LIST_LIMIT)
+  limit: Joi.number().integer().min(1).max(MAX_LIST_QUERY_LIMIT),
+  page: Joi.number().integer().min(1),
+  pageSize: Joi.number().integer().min(1).max(MAX_LIST_QUERY_LIMIT)
 })
+  .nand('limit', 'page')
+  .nand('limit', 'pageSize')
 
 async function getCatchRecordHistoryHandler(request, h) {
+  const { limit, page, pageSize } = request.query
+  const isPaginated = page !== undefined || pageSize !== undefined
+
   const response = await getCatchRecordHistory({
     db: request.db,
     authenticationContext: request.auth.credentials,
     catchRecordId: request.params.catchRecordId,
-    limit: request.query.limit
+    ...(isPaginated
+      ? { page: page ?? 1, pageSize: pageSize ?? DEFAULT_LIST_LIMIT }
+      : { limit: limit ?? DEFAULT_LIST_LIMIT })
   })
 
   return h.response(response).code(HTTP_STATUS_OK)

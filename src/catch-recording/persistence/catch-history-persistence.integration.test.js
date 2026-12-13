@@ -343,3 +343,105 @@ describe('#catch-history-persistence (MongoDB integration)', () => {
     })
   })
 })
+
+describe('#catch-history-persistence pages (MongoDB integration)', () => {
+  let server
+  let db
+
+  beforeAll(async () => {
+    const { createServer } = await import('#/server.js')
+    const persistence = await import('./catch-history-persistence.js')
+
+    server = await createServer()
+    await server.initialize()
+    db = server.db
+    pageFunctions = persistence
+  })
+
+  afterAll(async () => {
+    await server.stop({ timeout: 1000 })
+  })
+
+  afterEach(async () => {
+    await db.collection(CATCH_HISTORY_COLLECTION).deleteMany({})
+  })
+
+  let pageFunctions
+
+  async function seed(documents) {
+    await db.collection(CATCH_HISTORY_COLLECTION).insertMany(documents)
+  }
+
+  const event = (id, eventType, extra = {}) => ({
+    _id: id,
+    catchRecordId: 'record-1',
+    ownerUserId: 'owner-1',
+    eventType,
+    timestamp: `2026-01-01T00:00:0${id.slice(-1)}Z`,
+    actorUserId: 'actor-1',
+    ...extra
+  })
+
+  test('Should page the staff timeline newest first with legacy events last and a filtered total', async () => {
+    await seed([
+      event('e-1', 'DRAFT_CREATED', { sequence: 1 }),
+      event('e-2', 'SECTION_SAVED', { sequence: 2 }),
+      event('e-3', 'SUBMITTED', { sequence: 3 }),
+      event('e-4', 'DRAFT_CREATED'),
+      event('e-5', 'SUBMITTED', { catchRecordId: 'record-2' })
+    ])
+    const include = ['DRAFT_CREATED', 'SUBMITTED']
+
+    const first = await pageFunctions.listCatchHistoryPageForAdmin(db, {
+      catchRecordId: 'record-1',
+      includeEventTypes: include,
+      page: 1,
+      pageSize: 2
+    })
+    const second = await pageFunctions.listCatchHistoryPageForAdmin(db, {
+      catchRecordId: 'record-1',
+      includeEventTypes: include,
+      page: 2,
+      pageSize: 2
+    })
+
+    expect(first.totalItems).toBe(3)
+    expect(first.events.map((e) => e.id)).toEqual(['e-3', 'e-1'])
+    expect(second.events.map((e) => e.id)).toEqual(['e-4'])
+  })
+
+  test('Should page the owner history oldest first, owner-scoped, excluding hidden types', async () => {
+    await seed([
+      event('e-1', 'DRAFT_CREATED'),
+      event('e-2', 'COMPLETED'),
+      event('e-3', 'SUBMITTED'),
+      event('e-4', 'SUBMITTED', { ownerUserId: 'owner-2' })
+    ])
+
+    const page = await pageFunctions.listCatchHistoryPageForOwner(db, {
+      catchRecordId: 'record-1',
+      ownerUserId: 'owner-1',
+      excludeEventTypes: ['COMPLETED'],
+      page: 2,
+      pageSize: 1
+    })
+
+    expect(page.totalItems).toBe(2)
+    expect(page.events.map((e) => e.id)).toEqual(['e-3'])
+  })
+
+  test.each([
+    { page: 0, pageSize: 5 },
+    { page: 1, pageSize: 0 },
+    { page: 1, pageSize: 101 },
+    { page: 1.5, pageSize: 5 }
+  ])('Should reject the page request %j', async (request) => {
+    await expect(
+      pageFunctions.listCatchHistoryPageForOwner(db, {
+        catchRecordId: 'record-1',
+        ownerUserId: 'owner-1',
+        ...request
+      })
+    ).rejects.toThrow()
+  })
+})

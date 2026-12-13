@@ -50,7 +50,11 @@ function artifactNotCommittedError() {
   })
 }
 
-function buildSafeFilename({ catchRecordReference, submissionNumber, type }) {
+export function buildSafeFilename({
+  catchRecordReference,
+  submissionNumber,
+  type
+}) {
   const safeReference = catchRecordReference.replace(
     UNSAFE_FILENAME_CHARACTERS,
     ''

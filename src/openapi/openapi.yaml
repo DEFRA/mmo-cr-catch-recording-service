@@ -8,7 +8,7 @@ info:
     client services. Describes the Catch Record lifecycle (draft creation, section saves, complete
     replacement, submission, edit-start, abandonment), queries (listing, retrieval,
     history, submission artifacts), vessel favourites and vessel-owned skippers, and the platform
-    health check. Staff-only read APIs for the MMO Admin UI (catch record search and detail) live under
+    health check. Staff-only read APIs for the MMO Admin UI (search, detail, submission versions and artifacts, and history) live under
     `/v1/admin`; they are registered only when `ADMIN_ROUTES_ENABLED` is true and require the staff
     `catch-record.admin.read` capability.
 
@@ -283,9 +283,15 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CatchRecordIdPath"
         - $ref: "#/components/parameters/ListLimit"
+        - $ref: "#/components/parameters/HistoryPage"
+        - $ref: "#/components/parameters/HistoryPageSize"
+      description: >-
+        `limit` and `page`/`pageSize` are mutually exclusive (`400` when combined). With `limit` alone
+        the response is unchanged; with `page`/`pageSize` it adds `pagination`. Actions performed by
+        MMO staff show the actor as `MMO staff`; staff identities are never exposed.
       responses:
         "200":
-          description: The bounded, deterministically ordered combined history.
+          description: The bounded, deterministically ordered combined history (oldest first).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CatchRecordHistoryResponse" }
@@ -822,6 +828,115 @@ paths:
         "403": { $ref: "#/components/responses/ForbiddenError" }
         "404": { $ref: "#/components/responses/NotFoundError" }
 
+  /v1/admin/catch-records/{reference}/submissions:
+    get:
+      operationId: adminListSubmissions
+      tags: [Admin]
+      summary: List every submission version of a Catch Record (staff)
+      description: >-
+        Newest first. Metadata only; artifact bodies are downloaded separately. Requires
+        `catch-record.admin.read`. Responses are `Cache-Control: no-store`.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+      responses:
+        "200":
+          description: Every submission version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AdminSubmission" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
+  /v1/admin/catch-records/{reference}/submissions/{submissionNumber}/pdf:
+    get:
+      operationId: adminDownloadSubmissionPdf
+      tags: [Admin]
+      summary: Download the stored PDF receipt of one submission (staff)
+      description: >-
+        Streams the immutable stored artifact; it is never regenerated. Requires
+        `catch-record.admin.export`. An artifact that is not stored is `404 ARTIFACT_NOT_AVAILABLE`.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+        - $ref: "#/components/parameters/AdminSubmissionNumberPath"
+      responses:
+        "200":
+          description: The PDF receipt.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<reference>-<submissionNumber>.pdf"`'
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
+  /v1/admin/catch-records/{reference}/submissions/{submissionNumber}/json:
+    get:
+      operationId: adminDownloadSubmissionJson
+      tags: [Admin]
+      summary: Download the stored JSON snapshot of one submission (staff)
+      description: >-
+        Streams the immutable stored artifact. Requires `catch-record.admin.export`. An artifact that
+        is not stored is `404 ARTIFACT_NOT_AVAILABLE`.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+        - $ref: "#/components/parameters/AdminSubmissionNumberPath"
+      responses:
+        "200":
+          description: The JSON snapshot.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<reference>-<submissionNumber>.json"`'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
+  /v1/admin/catch-records/{reference}/history:
+    get:
+      operationId: adminGetHistory
+      tags: [Admin]
+      summary: Trip history timeline (staff)
+      description: >-
+        Newest first, paginated (default page size 5). Draft-editing events are excluded. Legacy events
+        without an actor read as a `user` actor. Requires `catch-record.admin.read-history`. Offset
+        paging can shift between pages when events are appended concurrently.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 5 }
+      responses:
+        "200":
+          description: One page of the timeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminHistoryPage" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -849,6 +964,29 @@ components:
       required: false
       description: Bounded page size.
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    HistoryPage:
+      name: page
+      in: query
+      required: false
+      description: 1-based page of the history. Cannot be combined with `limit`.
+      schema: { type: integer, minimum: 1 }
+    HistoryPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: History page size (default 20). Cannot be combined with `limit`.
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    AdminReferencePath:
+      name: reference
+      in: path
+      required: true
+      description: The Catch Record reference; matched case-insensitively.
+      schema: { type: string, pattern: "^[A-Za-z0-9-]+$" }
+    AdminSubmissionNumberPath:
+      name: submissionNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 1000 }
     IfMatchHeader:
       name: If-Match
       in: header
@@ -949,7 +1087,8 @@ components:
       description: >-
         The one safe public error shape produced by the service's central error boundary. The admin
         search endpoints add the `400` codes `INVALID_DATE` and `SEARCH_TERM_TOO_SHORT`, and the admin
-        detail endpoint answers `404 CATCH_RECORD_NOT_FOUND`.
+        detail endpoint answers `404 CATCH_RECORD_NOT_FOUND`; the admin artifact downloads answer
+        `404 ARTIFACT_NOT_AVAILABLE` when the stored artifact does not exist.
       required: [statusCode, code, message]
       properties:
         statusCode: { type: integer }
@@ -1318,6 +1457,10 @@ components:
         events:
           type: array
           items: { $ref: "#/components/schemas/CatchRecordHistoryEvent" }
+        pagination:
+          description: Present only when the request used `page`/`pageSize`.
+          allOf:
+            - $ref: "#/components/schemas/Pagination"
 
     SubmissionArtifactSummary:
       type: object
@@ -1574,6 +1717,68 @@ components:
             items:
               type: array
               items: { $ref: "#/components/schemas/AdminCatchRecordSummary" }
+
+    AdminSubmission:
+      type: object
+      required: [number, label, isCurrent, isOriginal, artifacts]
+      properties:
+        number: { type: integer, minimum: 1 }
+        label: { type: string, description: "`Original record` or `Amendment n`." }
+        isCurrent: { type: boolean }
+        isOriginal: { type: boolean }
+        submittedAt: { type: [string, "null"], format: date-time }
+        receivedAt: { type: [string, "null"], format: date-time }
+        submittedBy:
+          oneOf: [{ $ref: "#/components/schemas/Actor" }, { type: "null" }]
+        channel: { type: [string, "null"] }
+        amendment:
+          oneOf: [{ $ref: "#/components/schemas/Amendment" }, { type: "null" }]
+        amendmentReason: { type: [string, "null"] }
+        artifacts:
+          type: object
+          required: [json, pdf]
+          properties:
+            json: { type: boolean }
+            pdf: { type: boolean }
+
+    AdminHistoryItem:
+      type: object
+      required: [occurredAt, action, actor, details]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        action:
+          type: object
+          required: [code, text]
+          properties:
+            code:
+              type: string
+              enum:
+                [
+                  TRIP_CREATED,
+                  TRIP_SUBMITTED,
+                  TRIP_RECEIVED,
+                  TRIP_AMENDMENT_STARTED,
+                  TRIP_AMENDED,
+                  TRIP_NOTE_ADDED,
+                ]
+            text: { type: string }
+        actor: { $ref: "#/components/schemas/Actor" }
+        details:
+          type: object
+          properties:
+            amendmentNumber: { type: integer }
+            reason: { type: string }
+            submissionNumber: { type: integer }
+            channel: { type: string }
+
+    AdminHistoryPage:
+      allOf:
+        - $ref: "#/components/schemas/Pagination"
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/AdminHistoryItem" }
 
     AdminCatch:
       type: object

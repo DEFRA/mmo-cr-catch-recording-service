@@ -159,6 +159,13 @@ When `ADMIN_ROUTES_ENABLED` is `true`, staff holding `catch-record.admin.read` c
 (`GET /v1/admin/catch-records`) and read one submission (`GET /v1/admin/catch-records/{reference}`). See
 [`docs/api-endpoints.md`](./docs/api-endpoints.md) and [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Admin submissions, artifacts and history
+
+Staff can list a record's submission versions (`.../{reference}/submissions`, `catch-record.admin.read`),
+download the stored PDF or JSON artifact (`.../submissions/{n}/pdf|json`, `catch-record.admin.export`) and read
+the trip timeline (`.../{reference}/history`, `catch-record.admin.read-history`). Fisher history keeps `limit`
+and gains optional `page`/`pageSize`; staff actors appear to fishers as `MMO staff`.
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

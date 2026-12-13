@@ -149,3 +149,96 @@ export async function listCatchHistoryEventsForOwner(
 
   return documents.map((document) => mapStoredDocument(document))
 }
+
+const HISTORY_READ_PREFERENCE = 'secondaryPreferred'
+
+function assertPageRequest({ page, pageSize }) {
+  if (!Number.isInteger(page) || page < 1) {
+    throw new TypeError('"page" must be a positive integer')
+  }
+  assertSafeListLimit(pageSize, MAX_HISTORY_LIST_LIMIT)
+}
+
+/**
+ * One bounded page of history plus the total matching count. A fresh `countDocuments` per call: totals
+ * are exact but, like any offset paging, a concurrent append can shift later pages by one entry.
+ */
+async function readHistoryPage({ collection, filter, sort, page, pageSize }) {
+  let documents
+  let totalItems
+  try {
+    documents = await collection
+      .find(filter, { readPreference: HISTORY_READ_PREFERENCE })
+      .sort(sort)
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .toArray()
+    totalItems = await collection.countDocuments(filter, {
+      readPreference: HISTORY_READ_PREFERENCE
+    })
+  } catch (error) {
+    throw unexpectedHistoryPersistenceError(error)
+  }
+
+  return {
+    events: documents.map((document) => mapStoredDocument(document)),
+    totalItems
+  }
+}
+
+/**
+ * Staff timeline page: events of one record (any owner), restricted to the supplied visible event types,
+ * newest first. Legacy events carry no `sequence`, sort after every sequenced event in a descending sort,
+ * and are ordered newest-first among themselves by `timestamp` then `_id` (F-6.3).
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ catchRecordId: string, includeEventTypes: ReadonlyArray<string>, page: number,
+ *   pageSize: number }} params
+ * @returns {Promise<{ events: Array<object>, totalItems: number }>}
+ */
+export async function listCatchHistoryPageForAdmin(
+  db,
+  { catchRecordId, includeEventTypes, page, pageSize }
+) {
+  assertPlainString(catchRecordId, 'catchRecordId')
+  assertPageRequest({ page, pageSize })
+
+  return readHistoryPage({
+    collection: getCatchHistoryCollection(db),
+    filter: { catchRecordId, eventType: { $in: [...includeEventTypes] } },
+    sort: { sequence: -1, timestamp: -1, _id: -1 },
+    page,
+    pageSize
+  })
+}
+
+/**
+ * Owner-scoped history page, oldest first (F-6.4); ownership is part of the filter itself.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ catchRecordId: string, ownerUserId: string, excludeEventTypes?: ReadonlyArray<string>,
+ *   page: number, pageSize: number }} params
+ * @returns {Promise<{ events: Array<object>, totalItems: number }>}
+ */
+export async function listCatchHistoryPageForOwner(
+  db,
+  { catchRecordId, ownerUserId, excludeEventTypes = [], page, pageSize }
+) {
+  assertPlainString(catchRecordId, 'catchRecordId')
+  assertPlainString(ownerUserId, 'ownerUserId')
+  assertPageRequest({ page, pageSize })
+
+  return readHistoryPage({
+    collection: getCatchHistoryCollection(db),
+    filter: {
+      catchRecordId,
+      ownerUserId,
+      ...(excludeEventTypes.length > 0
+        ? { eventType: { $nin: [...excludeEventTypes] } }
+        : {})
+    },
+    sort: { timestamp: 1, _id: 1 },
+    page,
+    pageSize
+  })
+}
