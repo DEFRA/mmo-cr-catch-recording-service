@@ -112,7 +112,7 @@ Source: `src/routes/vessel-profiles.js`. Full contract:
 
 ---
 
-## Admin (staff) read APIs
+## Admin (staff) APIs
 
 Source: `src/routes/admin-catch-records.js`. Registered only when `ADMIN_ROUTES_ENABLED` is `true` (default
 `false`). They require a staff Entra token (the `ENTRA_STAFF_*` tenant) whose roles grant the capability; a
@@ -127,6 +127,8 @@ ever return records submitted at least once. Responses carry `Cache-Control: no-
 | GET    | `/v1/admin/catch-records/{reference}/submissions/{submissionNumber}/pdf`  | Entra + `catch-record.admin.export`         | Streams the stored PDF receipt as an attachment; never regenerated. Missing artifact is `404 ARTIFACT_NOT_AVAILABLE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | GET    | `/v1/admin/catch-records/{reference}/submissions/{submissionNumber}/json` | Entra + `catch-record.admin.export`         | Streams the stored JSON snapshot as an attachment. Missing artifact is `404 ARTIFACT_NOT_AVAILABLE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | GET    | `/v1/admin/catch-records/{reference}/history`                             | Entra + `catch-record.admin.read-history`   | Trip timeline, newest first. Query: `page` (default 1), `pageSize` (default 5, max 100). Returns `{ items, page, pageSize, totalItems, totalPages }`; each item is `{ occurredAt, action { code, text }, actor, details }`. Draft-editing events are excluded.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| GET    | `/v1/admin/catch-records/{reference}/notes`                               | Entra + `catch-record.admin.read`           | Staff notes, newest first. Query: `page` (default 1), `pageSize` (default 50, max 100). Returns `{ items, page, pageSize, totalItems, totalPages }`; each note is `{ id, sequence, text, createdAt, author { id, displayName, role } }`. Never visible to fisher endpoints.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| POST   | `/v1/admin/catch-records/{reference}/notes`                               | Entra + `catch-record.admin.note`           | Adds an immutable note (no edit or delete). Body `{ "text" }`: trimmed, 1-2,000 characters, plain text; invalid text is 422 with `details[0] { path: "text", code, message }`. Optional `Idempotency-Key` replays the original note. Appends a `NOTE_ADDED` history event. Returns 201.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | GET    | `/v1/admin/catch-entries`                                                 | Entra + `catch-record.admin.read-breakdown` | Trip breakdown: one row per gear and catch of the latest submitted version. Query: `s`, `vessel`, `adminPort`, `species`, `gearType`, `port` (contains on name or code, max 64; `port` matches departure OR return; `vessel`/`s` under 3 characters need a trip end range, else `400 SEARCH_TERM_TOO_SHORT`), `tripEndFrom`, `tripEndTo` (`400 INVALID_DATE`), `weightMin`, `weightMax` (numbers >= 0), `page`, `pageSize` (default 10, max 100), `sort` (`-tripEndDate` default, `reference`, `vesselName`, `species`, `gearType`, `weightKg`; `-` reverses). A filter matching over 5,000 values is `400 FILTER_TOO_BROAD`. Returns `{ items, page, pageSize, totalItems, totalPages }`. Responses are `no-store`. |
 
 ---
@@ -140,9 +142,9 @@ Catch Records commands:       7
 Catch Records queries:        5
 Vessel favourites:            9  (3 resource types x list/add/remove)
 Vessel skippers:              3
-Admin (staff, flag-gated):    7
+Admin (staff, flag-gated):    9
 -----------------------------------
-Total:                        34
+Total:                        36
 
 OpenAPI contract delivery (not counted above): 2  (GET /openapi.json, GET /openapi.yaml)
 ```

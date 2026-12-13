@@ -5,10 +5,11 @@ import {
 } from './idempotency-operation-scope.js'
 
 describe('#idempotency-operation-scope', () => {
-  test('Should expose exactly the seven approved operation scopes', () => {
+  test('Should expose exactly the eight approved operation scopes', () => {
     expect(Object.keys(IDEMPOTENCY_OPERATION_SCOPES).sort()).toEqual(
       [
         'ADD_FAVOURITE',
+        'ADD_NOTE',
         'ADD_SKIPPER',
         'COMPLETION',
         'DRAFT_CREATION',

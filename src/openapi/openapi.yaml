@@ -1030,6 +1030,72 @@ paths:
         "403": { $ref: "#/components/responses/ForbiddenError" }
         "404": { $ref: "#/components/responses/NotFoundError" }
 
+  /v1/admin/catch-records/{reference}/notes:
+    get:
+      operationId: adminListNotes
+      tags: [Admin]
+      summary: Staff trip notes, newest first
+      description: >-
+        Newest first, paginated (default page size 50). Notes are staff-only and are never returned by a
+        fisher-facing endpoint. Requires `catch-record.admin.read`.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: One page of notes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminNotePage" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    post:
+      operationId: adminAddNote
+      tags: [Admin]
+      summary: Add an immutable staff note
+      description: >-
+        Appends a note to any submitted record and a `NOTE_ADDED` history event. Notes cannot be edited
+        or deleted. The text is trimmed, 1 to 2,000 characters, plain text and stored inert. The author
+        is the authenticated staff caller. Safe to replay with the same `Idempotency-Key` and body
+        (the original note is returned). Requires `catch-record.admin.note`.
+      parameters:
+        - $ref: "#/components/parameters/AdminReferencePath"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "201":
+          description: The created note.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminNote" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+        "409":
+          description: The same `Idempotency-Key` was already used with a different note, or is still in progress.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1944,6 +2010,34 @@ components:
             items:
               type: array
               items: { $ref: "#/components/schemas/AdminHistoryItem" }
+
+    AdminNote:
+      type: object
+      required: [id, sequence, text, createdAt, author]
+      properties:
+        id: { type: string }
+        sequence:
+          type: integer
+          minimum: 1
+          description: Per-record counter starting at 1.
+        text: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+        author:
+          type: object
+          required: [id, displayName, role]
+          properties:
+            id: { type: string }
+            displayName: { type: [string, "null"] }
+            role: { type: [string, "null"] }
+
+    AdminNotePage:
+      allOf:
+        - $ref: "#/components/schemas/Pagination"
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/AdminNote" }
 
     AdminCatch:
       type: object

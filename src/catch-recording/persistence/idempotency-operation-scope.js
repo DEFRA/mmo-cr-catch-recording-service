@@ -11,7 +11,7 @@
  */
 
 /**
- * The exact seven operations §5.2 approves for targeted idempotency. Ordinary section PATCH operations
+ * The exact eight operations §5.2 approves for targeted idempotency. Ordinary section PATCH operations
  * are explicitly excluded by §5.2 and therefore have no scope value here.
  */
 export const IDEMPOTENCY_OPERATION_SCOPES = Object.freeze({
@@ -28,7 +28,9 @@ export const IDEMPOTENCY_OPERATION_SCOPES = Object.freeze({
   /** Add skipper, where duplicate vessel-owned entries are possible. */
   ADD_SKIPPER: 'ADD_SKIPPER',
   /** Completion, if the source may retry the command. */
-  COMPLETION: 'COMPLETION'
+  COMPLETION: 'COMPLETION',
+  /** Staff add-note (Admin UI Support F-7.3): a retried command must never create a second note. */
+  ADD_NOTE: 'ADD_NOTE'
 })
 
 const OPERATION_SCOPE_VALUES = Object.freeze(

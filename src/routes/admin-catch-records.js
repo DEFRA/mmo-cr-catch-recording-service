@@ -2,6 +2,10 @@ import Joi from 'joi'
 
 import { AdminCapability } from '#/authorization/capabilities.js'
 import { protectedRoute } from '#/authorization/protected-route.js'
+import {
+  addAdminCatchRecordNote,
+  listAdminCatchRecordNotes
+} from '#/catch-recording/controller/admin-catch-record-notes.js'
 import { getAdminCatchRecordHistory } from '#/catch-recording/controller/admin-catch-record-history.js'
 import {
   listAdminSubmissions,
@@ -15,15 +19,19 @@ import { ADMIN_DISPLAY_STATUSES } from '#/catch-recording/domain/admin-display-s
 import { MAX_SEARCH_TERM_LENGTH } from '#/catch-recording/domain/admin-search-text.js'
 import { CATCH_RECORD_REFERENCE_PATTERN } from '#/catch-recording/domain/catch-record-reference.js'
 import { CHANNEL_VALUES } from '#/catch-recording/domain/channel-policy.js'
+import { MAX_IDEMPOTENCY_KEY_LENGTH } from '#/catch-recording/persistence/idempotency-key.js'
+import { getCallerSnapshot } from '#/routes/caller-snapshot.js'
 import {
   ADMIN_MAX_PAGE_SIZE,
   ADMIN_SORT_KEYS
 } from '#/catch-recording/persistence/catch-admin-query.js'
 
 const HTTP_STATUS_OK = 200
+const HTTP_STATUS_CREATED = 201
 
 const DEFAULT_PAGE_SIZE = 10
 const DEFAULT_HISTORY_PAGE_SIZE = 5
+const DEFAULT_NOTES_PAGE_SIZE = 50
 const MAX_SUBMISSION_NUMBER = 1000
 const ISO_DATE_INPUT_LENGTH = 10
 
@@ -96,6 +104,26 @@ const historyQuerySchema = Joi.object({
     .default(DEFAULT_HISTORY_PAGE_SIZE)
 })
 
+const notesQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  pageSize: Joi.number()
+    .integer()
+    .min(1)
+    .max(ADMIN_MAX_PAGE_SIZE)
+    .default(DEFAULT_NOTES_PAGE_SIZE)
+})
+
+// The text is validated by the use case so every failure is the one `{ path, code, message }` 422 shape
+const addNotePayloadSchema = Joi.object({ text: Joi.any() }).allow(null)
+
+const addNoteHeadersSchema = Joi.object({
+  'idempotency-key': Joi.string()
+    .trim()
+    .min(1)
+    .max(MAX_IDEMPOTENCY_KEY_LENGTH)
+    .optional()
+}).unknown(true)
+
 const detailQuerySchema = Joi.object({
   submission: Joi.number().integer().min(1).max(MAX_SUBMISSION_NUMBER)
 })
@@ -136,6 +164,40 @@ async function historyHandler(request, h) {
     .response(response)
     .header('Cache-Control', 'no-store')
     .code(HTTP_STATUS_OK)
+}
+
+async function notesHandler(request, h) {
+  const response = await listAdminCatchRecordNotes({
+    db: request.db,
+    reference: request.params.reference,
+    page: request.query.page,
+    pageSize: request.query.pageSize
+  })
+
+  return h
+    .response(response)
+    .header('Cache-Control', 'no-store')
+    .code(HTTP_STATUS_OK)
+}
+
+async function addNoteHandler(request, h) {
+  const caller = getCallerSnapshot(request)
+  const response = await addAdminCatchRecordNote({
+    db: request.db,
+    reference: request.params.reference,
+    text: request.payload?.text,
+    author: {
+      id: request.auth.credentials.userId,
+      displayName: caller.displayName,
+      role: caller.roleName
+    },
+    idempotencyKey: request.headers['idempotency-key']
+  })
+
+  return h
+    .response(response)
+    .header('Cache-Control', 'no-store')
+    .code(HTTP_STATUS_CREATED)
 }
 
 const artifactHandler = (artifactType) => async (request, h) => {
@@ -211,6 +273,28 @@ export const adminCatchRecords = [
       validate: { params: detailParamsSchema, query: historyQuerySchema }
     },
     handler: historyHandler
+  },
+  {
+    method: 'GET',
+    path: `${ADMIN_CATCH_RECORDS_PATH}/{reference}/notes`,
+    options: {
+      ...protectedRoute({ capability: AdminCapability.READ }),
+      validate: { params: detailParamsSchema, query: notesQuerySchema }
+    },
+    handler: notesHandler
+  },
+  {
+    method: 'POST',
+    path: `${ADMIN_CATCH_RECORDS_PATH}/{reference}/notes`,
+    options: {
+      ...protectedRoute({ capability: AdminCapability.NOTE }),
+      validate: {
+        params: detailParamsSchema,
+        headers: addNoteHeadersSchema,
+        payload: addNotePayloadSchema
+      }
+    },
+    handler: addNoteHandler
   },
   {
     method: 'GET',

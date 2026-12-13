@@ -182,6 +182,13 @@ download the stored PDF or JSON artifact (`.../submissions/{n}/pdf|json`, `catch
 the trip timeline (`.../{reference}/history`, `catch-record.admin.read-history`). Fisher history keeps `limit`
 and gains optional `page`/`pageSize`; staff actors appear to fishers as `MMO staff`.
 
+### Admin trip notes
+
+Staff holding `catch-record.admin.read` can list a record's notes (`GET .../{reference}/notes`, newest first) and
+staff holding `catch-record.admin.note` can add one (`POST`, 1-2,000 characters, optional `Idempotency-Key`). Notes
+are immutable, stored in their own `catch-record-notes` collection, never returned by a fisher endpoint, and add a
+`NOTE_ADDED` history event.
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

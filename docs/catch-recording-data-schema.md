@@ -271,8 +271,8 @@ input contract).
 `SUBMITTED`, `COMPLETED`, `EDIT_STARTED`, `AMENDMENT_SECTION_SAVED`, `RESUBMITTED`,
 `COMPLETE_REPLACEMENT_SAVED`, `NOTE_ADDED`. Producers exist for `DRAFT_CREATED`, `SECTION_SAVED`,
 `DRAFT_ABANDONED`, `SUBMITTED`, `COMPLETED` (a system event emitted after the first submission only),
-`EDIT_STARTED`, `RESUBMITTED` and `COMPLETE_REPLACEMENT_SAVED`; `AMENDMENT_SECTION_SAVED` and `NOTE_ADDED`
-(a staff note) have no producer yet. The fisher-facing history endpoint excludes `COMPLETED` and
+`EDIT_STARTED`, `RESUBMITTED`, `COMPLETE_REPLACEMENT_SAVED` and `NOTE_ADDED` (a staff note, written by the add-note
+use case); `AMENDMENT_SECTION_SAVED` has no producer yet. The fisher-facing history endpoint excludes `COMPLETED` and
 `NOTE_ADDED`; they are admin-only.
 
 **Validation and business rules.** Enforced entirely by `catch-history-event.js`'s
@@ -318,7 +318,8 @@ automatic `_id` (`ObjectId`), which is never surfaced to callers.
 | `result`         | object                       | present only once `COMPLETED` | Minimal allow-listed replay facts only — supplied per-call by the caller's own `allowedResultFields`; never a Catch Record, artifact body, token, or credential |
 
 **Operation-scope enum** (`IDEMPOTENCY_OPERATION_SCOPES`, closed set): `DRAFT_CREATION`, `SUBMISSION`,
-`EDIT_START`, `RESUBMISSION`, `ADD_FAVOURITE`, `ADD_SKIPPER`, `COMPLETION`. Ordinary section-PATCH
+`EDIT_START`, `RESUBMISSION`, `ADD_FAVOURITE`, `ADD_SKIPPER`, `COMPLETION`, `ADD_NOTE` (staff add-note, scoped by the acting staff user and the target
+`catchRecordId`). Ordinary section-PATCH
 operations are explicitly excluded.
 
 **Validation and business rules.** `computeRequestFingerprint` canonicalises `semanticInput` (recursively
@@ -423,6 +424,22 @@ from the stored submission snapshots; dropping it loses no source-of-truth data.
 
 **Lifecycle.** Written after each submission commits (an amendment replaces the previous version's documents and
 removes any that no longer exist). A failed write is logged and never fails the submission.
+
+---
+
+### `catch-record-notes`
+
+**Purpose.** Immutable staff trip notes (Admin UI Support F-7). Never embedded in a catch record, submission or
+artifact, and never returned by a fisher-facing endpoint. Append-only: no update or delete operation exists.
+
+**Shape.** `_id` (UUID), `catchRecordId`, `sequence` (per-record counter from 1), `text` (trimmed plain text, 1-2,000
+characters, stored inert), `createdAt` (ISO-8601 UTC) and `author` (`{ id, displayName, role }`, a snapshot of the
+staff caller).
+
+**Indexes.** `{ catchRecordId: 1, sequence: -1 }` unique: it prevents a duplicated note number (concurrent writers
+retry) and serves the newest-first page read.
+
+**Lifecycle.** Retained with the record; adding a note appends a `NOTE_ADDED` history event (the note is written first).
 
 ---
 

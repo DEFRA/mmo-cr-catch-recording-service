@@ -25,6 +25,8 @@ const PERSISTENCE_SOURCE_FILES = [
   'catch-entries-collection.js',
   'catch-entries-query.js',
   'catch-entries-persistence.js',
+  'catch-notes-collection.js',
+  'catch-notes-persistence.js',
   'catch-record-mapper.js',
   'persistence-guards.js',
   'catch-persistence-errors.js',
