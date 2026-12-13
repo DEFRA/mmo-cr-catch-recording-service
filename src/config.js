@@ -142,23 +142,73 @@ export const config = convict({
     default: 'Europe/London',
     env: 'BUSINESS_TIMEZONE'
   },
+  adminRoutes: {
+    enabled: {
+      doc: 'Roll-back switch for the staff /v1/admin routes. Staff access also needs the ENTRA_STAFF_* tenant to be configured; with it unset every admin route returns 401.',
+      format: Boolean,
+      default: false,
+      env: 'ADMIN_ROUTES_ENABLED'
+    }
+  },
   entra: {
+    userIssuer: {
+      doc: 'Exact expected customer (fisher) tenant access-token issuer (the `iss` claim). Falls back to the deprecated ENTRA_ISSUER. Wildcards are rejected.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_ISSUER'
+    },
+    userAudience: {
+      doc: 'Exact expected customer (fisher) tenant access-token audience (the `aud` claim). Falls back to the deprecated ENTRA_AUDIENCE.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_AUDIENCE'
+    },
+    userOidcMetadataUrl: {
+      doc: 'OpenID Connect metadata URL of the customer (fisher) tenant. Falls back to the deprecated ENTRA_OIDC_METADATA_URL.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_OIDC_METADATA_URL'
+    },
+    staffIssuer: {
+      doc: 'Exact expected workforce (staff) tenant access-token issuer. Set all three ENTRA_STAFF_* values or none: none disables staff access. Must differ from the customer issuer.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_ISSUER'
+    },
+    staffAudience: {
+      doc: 'Exact expected workforce (staff) tenant access-token audience (the `aud` claim)',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_AUDIENCE'
+    },
+    staffOidcMetadataUrl: {
+      doc: 'OpenID Connect metadata URL of the workforce (staff) tenant, the only source of its `jwks_uri`',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_OIDC_METADATA_URL'
+    },
     issuer: {
-      doc: 'Exact expected Entra External ID access-token issuer (the `iss` claim). Wildcards are rejected.',
+      doc: 'Deprecated, use ENTRA_USER_ISSUER (fallback kept for one release). Exact expected Entra External ID access-token issuer (the `iss` claim). Wildcards are rejected.',
       format: String,
       nullable: true,
       default: testValue('https://login.entra.test.invalid/test-tenant/v2.0'),
       env: 'ENTRA_ISSUER'
     },
     audience: {
-      doc: 'Exact expected access-token audience (the `aud` claim) identifying the Catch Recording API. Wildcards are rejected.',
+      doc: 'Deprecated, use ENTRA_USER_AUDIENCE (fallback kept for one release). Exact expected access-token audience (the `aud` claim) identifying the Catch Recording API. Wildcards are rejected.',
       format: String,
       nullable: true,
       default: testValue('api://catch-recording-test'),
       env: 'ENTRA_AUDIENCE'
     },
     oidcMetadataUrl: {
-      doc: 'OpenID Connect metadata (discovery) document URL, the only source of the `jwks_uri`',
+      doc: 'Deprecated, use ENTRA_USER_OIDC_METADATA_URL (fallback kept for one release). OpenID Connect metadata (discovery) document URL, the only source of the `jwks_uri`',
       format: String,
       nullable: true,
       default: testValue(

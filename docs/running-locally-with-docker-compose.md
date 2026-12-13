@@ -110,9 +110,9 @@ repository does not ship a token generator and **no reusable token is documented
 services:
   mmo-cr-catch-recording-service:
     environment:
-      ENTRA_ISSUER: <expected-token-issuer>
-      ENTRA_AUDIENCE: <catch-recording-api-audience>
-      ENTRA_OIDC_METADATA_URL: <openid-configuration-url>
+      ENTRA_USER_ISSUER: <expected-token-issuer>
+      ENTRA_USER_AUDIENCE: <catch-recording-api-audience>
+      ENTRA_USER_OIDC_METADATA_URL: <openid-configuration-url>
       ENTRA_USER_ID_CLAIM: oid
       ENTRA_METADATA_REFRESH_INTERVAL_SECONDS: 3600
       ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS: 60

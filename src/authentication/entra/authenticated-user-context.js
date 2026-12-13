@@ -1,4 +1,5 @@
 import { ENTRA_AUTH_STRATEGY } from './entra-auth-strategy.js'
+import { CallerKind } from './entra-tenants.js'
 
 // The identifier is treated as an opaque value (`oid` is a GUID, `sub` is an opaque base64url string, and
 // the claim is configurable), so only a bounded, URL-path-safe character set is enforced; no case folding.
@@ -7,6 +8,7 @@ const USER_ID_FORMAT = /^[A-Za-z0-9._~-]+$/
 
 export const UserContextFailure = Object.freeze({
   USER_ID_CLAIM_NOT_CONFIGURED: 'USER_ID_CLAIM_NOT_CONFIGURED',
+  INVALID_CALLER_KIND: 'INVALID_CALLER_KIND',
   MISSING_USER_ID_CLAIM: 'MISSING_USER_ID_CLAIM',
   INVALID_USER_ID_CLAIM_TYPE: 'INVALID_USER_ID_CLAIM_TYPE',
   INVALID_USER_ID_FORMAT: 'INVALID_USER_ID_FORMAT'
@@ -33,11 +35,22 @@ function readOwnClaim(claims, name) {
  * null, non-string, multi-valued, empty, whitespace, over-long or malformed value. Nothing else from the
  * token (claims, roles, scopes, token) is copied.
  *
+ * `kind` is the kind of the trusted tenant that validated the token (`user` by default); it is never read
+ * from the claims.
+ *
  * @param {Readonly<Record<string, unknown>>} validatedClaims claims returned by a successful validation
  * @param {string | null} userIdClaim the configured `entra.userIdClaim`
- * @returns {{ ok: true, user: Readonly<{ userId: string }> } | { ok: false, reason: string }}
+ * @param {'user' | 'staff'} [kind] the validating tenant's kind
+ * @returns {{ ok: true, user: Readonly<{ userId: string, kind: 'user' | 'staff' }> } | { ok: false, reason: string }}
  */
-export function createAuthenticatedUserContext(validatedClaims, userIdClaim) {
+export function createAuthenticatedUserContext(
+  validatedClaims,
+  userIdClaim,
+  kind = CallerKind.USER
+) {
+  if (!Object.values(CallerKind).includes(kind)) {
+    return failure(UserContextFailure.INVALID_CALLER_KIND)
+  }
   if (typeof userIdClaim !== 'string' || userIdClaim.length === 0) {
     return failure(UserContextFailure.USER_ID_CLAIM_NOT_CONFIGURED)
   }
@@ -55,7 +68,7 @@ export function createAuthenticatedUserContext(validatedClaims, userIdClaim) {
     return failure(UserContextFailure.INVALID_USER_ID_FORMAT)
   }
 
-  const user = Object.freeze({ userId: value })
+  const user = Object.freeze({ userId: value, kind })
   trustedContexts.add(user)
 
   return { ok: true, user }
@@ -77,7 +90,7 @@ export function isAuthenticatedUserContext(value) {
  * Never reads a body, query, route parameter, header or cookie.
  *
  * @param {import('@hapi/hapi').Request} request
- * @returns {Readonly<{ userId: string }> | null}
+ * @returns {Readonly<{ userId: string, kind: 'user' | 'staff' }> | null}
  */
 export function getAuthenticatedUser(request) {
   const { auth } = request

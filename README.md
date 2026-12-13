@@ -135,6 +135,16 @@ this service exposes (Catch Records, vessel favourites and skippers, platform he
 | `GET: /openapi.json` | The OpenAPI contract as JSON   |
 | `GET: /openapi.yaml` | The OpenAPI contract as YAML   |
 
+### Authentication tenants
+
+Protected routes need a signed Microsoft Entra access token from one of two trusted tenants: the customer
+(fisher) tenant (`ENTRA_USER_*`; the old `ENTRA_ISSUER`, `ENTRA_AUDIENCE` and `ENTRA_OIDC_METADATA_URL` names are
+a deprecated fallback) and the optional workforce (staff) tenant (`ENTRA_STAFF_*`, all three or none). The tenant
+is chosen by exact `iss` match and determines the caller kind (`user` or `staff`); staff may use only the six
+`catch-record.admin.*` capabilities. `ADMIN_ROUTES_ENABLED` (default `false`) is the roll-back switch for the
+`/v1/admin` routes. See [`docs/entra-authentication.md`](./docs/entra-authentication.md) and
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

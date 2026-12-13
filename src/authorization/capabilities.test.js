@@ -1,9 +1,14 @@
-import { Capability, findCatalogueCapability } from './capabilities.js'
+import {
+  AdminCapability,
+  Capability,
+  findCatalogueCapability
+} from './capabilities.js'
+import { isAdminCapabilityId } from './admin-capability-ids.js'
 import { isRequiredCapability } from './capability-authorizer.js'
 import { protectedRoute, readRouteAuthorization } from './protected-route.js'
 
 describe('#Capability catalogue', () => {
-  test('Should define exactly the five approved exact identifiers, immutably', () => {
+  test('Should define exactly the five approved fisher identifiers, immutably', () => {
     expect(
       Object.fromEntries(
         Object.entries(Capability).map(([name, value]) => [
@@ -22,8 +27,38 @@ describe('#Capability catalogue', () => {
     expect(Object.values(Capability).every(isRequiredCapability)).toBe(true)
   })
 
+  test('Should define exactly the six staff capabilities, kept apart from the fisher capabilities', () => {
+    expect(
+      Object.values(AdminCapability).map(({ capabilityId }) => capabilityId)
+    ).toEqual([
+      'catch-record.admin.read',
+      'catch-record.admin.read-history',
+      'catch-record.admin.read-breakdown',
+      'catch-record.admin.note',
+      'catch-record.admin.amend',
+      'catch-record.admin.export'
+    ])
+    expect(Object.isFrozen(AdminCapability)).toBe(true)
+    expect(Object.values(AdminCapability).every(isRequiredCapability)).toBe(
+      true
+    )
+    expect(
+      Object.values(AdminCapability).every(({ capabilityId }) =>
+        isAdminCapabilityId(capabilityId)
+      )
+    ).toBe(true)
+    expect(
+      Object.values(Capability).some(({ capabilityId }) =>
+        isAdminCapabilityId(capabilityId)
+      )
+    ).toBe(false)
+  })
+
   test('Should resolve each identifier back to its catalogue capability', () => {
-    for (const capability of Object.values(Capability)) {
+    for (const capability of [
+      ...Object.values(Capability),
+      ...Object.values(AdminCapability)
+    ]) {
       expect(findCatalogueCapability(capability.capabilityId)).toBe(capability)
     }
   })
@@ -33,6 +68,8 @@ describe('#Capability catalogue', () => {
     ['a different case', 'Catch-Record.Read'],
     ['a padded identifier', ' catch-record.read'],
     ['an unknown capability', 'catch-record.delete'],
+    ['an admin wildcard', 'catch-record.admin.*'],
+    ['an unknown admin capability', 'catch-record.admin.delete'],
     ['a role name', 'Owner'],
     ['an empty string', ''],
     ['undefined', undefined],

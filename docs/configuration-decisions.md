@@ -571,26 +571,41 @@ Defined in `src/config.js`; validated at startup by
 `src/common/helpers/convict/validate-entra-authorization-config.js`. Error messages name the invalid field
 and never echo configured values.
 
-| Property                                                | Environment variable                                         | Required | Unit / notes                                                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------- |
-| `entra.issuer`                                          | `ENTRA_ISSUER`                                               | Yes      | Exact expected `iss`; absolute URL; wildcards rejected                                                   |
-| `entra.audience`                                        | `ENTRA_AUDIENCE`                                             | Yes      | Exact expected `aud`; wildcards rejected                                                                 |
-| `entra.oidcMetadataUrl`                                 | `ENTRA_OIDC_METADATA_URL`                                    | Yes      | Absolute URL of the OIDC discovery document                                                              |
-| `entra.allowedAlgorithms`                               | `ENTRA_ALLOWED_ALGORITHMS`                                   | No       | Comma-separated allow-list; default and only supported value `RS256`                                     |
-| `entra.userIdClaim`                                     | `ENTRA_USER_ID_CLAIM`                                        | Yes      | Single claim name (for example `oid`); no fallback claim                                                 |
-| `entra.metadataRefreshIntervalSeconds`                  | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Yes      | Seconds; normal metadata/JWKS refresh policy                                                             |
-| `entra.minimumRefreshIntervalSeconds`                   | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Yes      | Seconds; minimum gap between refresh attempts; must not exceed the refresh interval                      |
-| `entra.requestTimeoutMs`                                | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Yes      | Milliseconds; OIDC metadata and JWKS requests                                                            |
-| `authorization.serviceId`                               | `AUTHORIZATION_SERVICE_ID`                                   | No       | Default `catch-recording`; lower-case kebab-case                                                         |
-| `authorization.userRolesUrlTemplate`                    | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | Yes      | Must contain `{entraObjectId}` exactly once, in the URL path                                             |
-| `authorization.roleDefinitionsUrl`                      | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | Yes      | Must end with `/roles-definitions/services/<serviceId>`                                                  |
-| `authorization.userRoleCacheTtlSeconds`                 | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | No       | Seconds; default `300` (approved initial value); an expired entry is never used                          |
-| `authorization.userRoleCacheMaximumEntries`             | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Yes      | Entries; bounds the user-role cache                                                                      |
-| `authorization.roleDefinitionsCacheTtlSeconds`          | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Yes      | Seconds a snapshot is fresh                                                                              |
-| `authorization.roleDefinitionsCacheMaximumStaleSeconds` | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Yes      | Seconds of **additional** use after the snapshot stops being fresh (total usable age = TTL + this value) |
-| `authorization.userProfileRequestTimeoutMs`             | `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | No       | Milliseconds; default `2000` (mirrors the existing HTTP client policy)                                   |
-| `authorization.userProfileRetryCount`                   | `USER_PROFILE_SERVICE_RETRY_COUNT`                           | No       | Bounded transient (502/503/504) retries; default `1`; `0` disables retries                               |
-| `authorization.userProfileRetryDelayMs`                 | `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | No       | Milliseconds between retries; default `100`                                                              |
+| Property                                                | Environment variable                                         | Required   | Unit / notes                                                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------- |
+| `entra.userIssuer`                                      | `ENTRA_USER_ISSUER`                                          | Yes\*      | Customer (fisher) tenant exact `iss`; absolute URL; wildcards rejected. Falls back to `ENTRA_ISSUER`      |
+| `entra.userAudience`                                    | `ENTRA_USER_AUDIENCE`                                        | Yes\*      | Customer tenant exact `aud`; wildcards rejected. Falls back to `ENTRA_AUDIENCE`                           |
+| `entra.userOidcMetadataUrl`                             | `ENTRA_USER_OIDC_METADATA_URL`                               | Yes\*      | Customer tenant OIDC discovery URL. Falls back to `ENTRA_OIDC_METADATA_URL`                               |
+| `entra.staffIssuer`                                     | `ENTRA_STAFF_ISSUER`                                         | No†        | Workforce (staff) tenant exact `iss`; must differ from the customer issuer                                |
+| `entra.staffAudience`                                   | `ENTRA_STAFF_AUDIENCE`                                       | No†        | Workforce tenant exact `aud`; wildcards rejected                                                          |
+| `entra.staffOidcMetadataUrl`                            | `ENTRA_STAFF_OIDC_METADATA_URL`                              | No†        | Workforce tenant OIDC discovery URL                                                                       |
+| `entra.issuer`                                          | `ENTRA_ISSUER`                                               | Deprecated | Fallback for `ENTRA_USER_ISSUER` for one release                                                          |
+| `entra.audience`                                        | `ENTRA_AUDIENCE`                                             | Deprecated | Fallback for `ENTRA_USER_AUDIENCE` for one release                                                        |
+| `entra.oidcMetadataUrl`                                 | `ENTRA_OIDC_METADATA_URL`                                    | Deprecated | Fallback for `ENTRA_USER_OIDC_METADATA_URL` for one release                                               |
+| `adminRoutes.enabled`                                   | `ADMIN_ROUTES_ENABLED`                                       | No         | Boolean, default `false`; roll-back switch for the `/v1/admin` routes (consumed when they are registered) |
+| `entra.allowedAlgorithms`                               | `ENTRA_ALLOWED_ALGORITHMS`                                   | No         | Comma-separated allow-list; default and only supported value `RS256`                                      |
+| `entra.userIdClaim`                                     | `ENTRA_USER_ID_CLAIM`                                        | Yes        | Single claim name (for example `oid`); no fallback claim                                                  |
+| `entra.metadataRefreshIntervalSeconds`                  | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Yes        | Seconds; normal metadata/JWKS refresh policy                                                              |
+| `entra.minimumRefreshIntervalSeconds`                   | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Yes        | Seconds; minimum gap between refresh attempts; must not exceed the refresh interval                       |
+| `entra.requestTimeoutMs`                                | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Yes        | Milliseconds; OIDC metadata and JWKS requests                                                             |
+| `authorization.serviceId`                               | `AUTHORIZATION_SERVICE_ID`                                   | No         | Default `catch-recording`; lower-case kebab-case                                                          |
+| `authorization.userRolesUrlTemplate`                    | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | Yes        | Must contain `{entraObjectId}` exactly once, in the URL path                                              |
+| `authorization.roleDefinitionsUrl`                      | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | Yes        | Must end with `/roles-definitions/services/<serviceId>`                                                   |
+| `authorization.userRoleCacheTtlSeconds`                 | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | No         | Seconds; default `300` (approved initial value); an expired entry is never used                           |
+| `authorization.userRoleCacheMaximumEntries`             | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Yes        | Entries; bounds the user-role cache                                                                       |
+| `authorization.roleDefinitionsCacheTtlSeconds`          | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Yes        | Seconds a snapshot is fresh                                                                               |
+| `authorization.roleDefinitionsCacheMaximumStaleSeconds` | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Yes        | Seconds of **additional** use after the snapshot stops being fresh (total usable age = TTL + this value)  |
+| `authorization.userProfileRequestTimeoutMs`             | `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | No         | Milliseconds; default `2000` (mirrors the existing HTTP client policy)                                    |
+| `authorization.userProfileRetryCount`                   | `USER_PROFILE_SERVICE_RETRY_COUNT`                           | No         | Bounded transient (502/503/504) retries; default `1`; `0` disables retries                                |
+| `authorization.userProfileRetryDelayMs`                 | `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | No         | Milliseconds between retries; default `100`                                                               |
+
+\* The customer tenant is required, set either through the `ENTRA_USER_*` names or the deprecated `ENTRA_*` names
+(a set `ENTRA_USER_*` value wins per value).
+
+† The staff tenant is optional but never partial: set all three `ENTRA_STAFF_*` values or none. With none set, staff
+access is disabled and every admin route returns `401`. Startup fails for a partial staff set, an incomplete
+customer tenant, or the same issuer used for both kinds (ADR 0002). Both tenants share `ENTRA_ALLOWED_ALGORITHMS`,
+`ENTRA_USER_ID_CLAIM`, the refresh intervals and `ENTRA_REQUEST_TIMEOUT_MS`.
 
 Decisions recorded:
 

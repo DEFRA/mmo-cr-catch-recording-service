@@ -1,29 +1,34 @@
 import { createJwksClient } from '#/authentication/entra/jwks-client.js'
 import { createOidcMetadataClient } from '#/authentication/entra/oidc-metadata-client.js'
 import { createSigningKeyProvider } from '#/authentication/entra/signing-key-provider.js'
-
-const hasEntraConfiguration = (entra) =>
-  Boolean(entra.issuer && entra.oidcMetadataUrl)
+import { resolveEntraTenants } from '#/authentication/entra/entra-tenants.js'
 
 /**
- * Builds the single shared Entra signing-key provider from validated configuration. Returns `null` when
- * the (local-development only) configuration is entirely unset, so no signing key can ever be resolved.
+ * Builds one lazily-loaded Entra signing-key provider for a trusted tenant. Returns `null` when the
+ * tenant is not configured (the staff tenant is optional; the customer tenant is only unset in local
+ * development), so no signing key can ever be resolved for it. Keys of one tenant are never visible to
+ * another tenant's provider.
+ *
+ * @param {Object} options
+ * @param {object} options.entra the `entra` configuration block (shared algorithms and timeouts)
+ * @param {{ issuer: string, oidcMetadataUrl: string } | null} [options.tenant] defaults to the user tenant
  */
 export function createEntraSigningKeyProvider({
   entra,
+  tenant = resolveEntraTenants(entra).user,
   allowHttp = false,
   fetchFn = fetch,
   now,
   logger
 }) {
-  if (!hasEntraConfiguration(entra)) {
+  if (!tenant) {
     return null
   }
 
   return createSigningKeyProvider({
     metadataClient: createOidcMetadataClient({
-      metadataUrl: entra.oidcMetadataUrl,
-      expectedIssuer: entra.issuer,
+      metadataUrl: tenant.oidcMetadataUrl,
+      expectedIssuer: tenant.issuer,
       timeoutMs: entra.requestTimeoutMs,
       allowHttp,
       fetchFn
@@ -41,22 +46,28 @@ export function createEntraSigningKeyProvider({
 }
 
 /**
- * Decorates the server with `entraSigningKeyProvider`: one shared, lazily-loaded signing-key provider
- * (or `null` when Entra is not configured). Loading is on first use, so `/health` and public routes never
- * depend on Entra availability. Nothing validates tokens through it yet.
+ * Decorates the server with one lazily-loaded signing-key provider per trusted tenant:
+ * `entraSigningKeyProvider` (customer/user tenant) and `entraStaffSigningKeyProvider` (workforce tenant),
+ * each `null` when that tenant is not configured. Loading is on first use, so `/health` and public routes
+ * never depend on Entra availability.
  */
 export const entraSigningKeys = {
   plugin: {
     name: 'entra-signing-keys',
     once: true,
     register: (server, options) => {
+      const logger = server.securityTelemetry ?? server.logger
+      const { user, staff } = resolveEntraTenants(options.entra)
+
       server.decorate(
         'server',
         'entraSigningKeyProvider',
-        createEntraSigningKeyProvider({
-          ...options,
-          logger: server.securityTelemetry ?? server.logger
-        })
+        createEntraSigningKeyProvider({ ...options, tenant: user, logger })
+      )
+      server.decorate(
+        'server',
+        'entraStaffSigningKeyProvider',
+        createEntraSigningKeyProvider({ ...options, tenant: staff, logger })
       )
     }
   }

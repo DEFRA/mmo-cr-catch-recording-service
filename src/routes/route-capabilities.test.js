@@ -162,7 +162,7 @@ describe('endpoint-to-capability mapping', () => {
       expect(response.statusCode).toBe(403)
       expect(authorize).toHaveBeenCalledTimes(1)
       const [user, capability, options] = authorize.mock.calls[0]
-      expect(user).toEqual({ userId: 'owner-1' })
+      expect(user).toEqual({ userId: 'owner-1', kind: 'user' })
       expect(capability.capabilityId).toBe(capabilityId)
       expect(options.vesselId).toBeUndefined()
     }

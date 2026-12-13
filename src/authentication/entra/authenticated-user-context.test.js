@@ -19,9 +19,9 @@ describe('#createAuthenticatedUserContext', () => {
       'oid'
     )
 
-    expect(result).toEqual({ ok: true, user: { userId: GUID } })
+    expect(result).toEqual({ ok: true, user: { userId: GUID, kind: 'user' } })
     expect(Object.isFrozen(result.user)).toBe(true)
-    expect(Object.keys(result.user)).toEqual(['userId'])
+    expect(Object.keys(result.user)).toEqual(['userId', 'kind'])
   })
 
   test.each([

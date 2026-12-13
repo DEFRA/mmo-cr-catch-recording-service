@@ -15,6 +15,9 @@ export const UserRoleCacheState = Object.freeze({
   REFRESHED: 'refreshed'
 })
 
+// The same subject may legitimately exist in both tenants with different role assignments
+const cacheKey = (user) => `${user.kind}:${user.userId}`
+
 const cacheFailure = (reason) =>
   Object.freeze({ ok: false, source: 'cache', reason })
 
@@ -64,9 +67,9 @@ class UserRoleCache {
     }
 
     this.#emit('user-role-cache.capacity-reached')
-    for (const [userId, entry] of this.#entries) {
+    for (const [key, entry] of this.#entries) {
       if (this.#now() >= entry.expiresAt) {
-        this.#entries.delete(userId)
+        this.#entries.delete(key)
         this.#emit('user-role-cache.entry-evicted', { reason: 'expired' })
       }
     }
@@ -78,17 +81,17 @@ class UserRoleCache {
     }
   }
 
-  #publish(userId, value) {
+  #publish(key, value) {
     const loadedAt = this.#now()
-    const existing = this.#entries.get(userId)
+    const existing = this.#entries.get(key)
     if (existing && existing.loadedAt > loadedAt) {
       return
     }
 
     // Re-inserting moves the user to the most recently used position
-    this.#entries.delete(userId)
+    this.#entries.delete(key)
     this.#entries.set(
-      userId,
+      key,
       Object.freeze({ value, loadedAt, expiresAt: loadedAt + this.#ttlMs })
     )
     this.#emit(
@@ -110,7 +113,7 @@ class UserRoleCache {
       const result = validateUserRolesResult(transport, user)
 
       if (result.ok) {
-        this.#publish(user.userId, result.value)
+        this.#publish(cacheKey(user), result.value)
         this.#emit('user-role-cache.refresh-succeeded', {
           correlationId,
           durationMs: this.#now() - startedAt
@@ -137,19 +140,20 @@ class UserRoleCache {
   }
 
   #joinOrStartRefresh(user, correlationId) {
-    const existing = this.#refreshes.get(user.userId)
+    const key = cacheKey(user)
+    const existing = this.#refreshes.get(key)
     if (existing) {
       this.#emit('user-role-cache.refresh-coalesced')
       return existing
     }
 
     const started = this.#refresh(user, correlationId)
-    this.#refreshes.set(user.userId, started)
+    this.#refreshes.set(key, started)
     // refresh never rejects, so the coordination state is always released
     started
       .finally(() => {
-        if (this.#refreshes.get(user.userId) === started) {
-          this.#refreshes.delete(user.userId)
+        if (this.#refreshes.get(key) === started) {
+          this.#refreshes.delete(key)
         }
       })
       .catch(() => {})
@@ -157,7 +161,7 @@ class UserRoleCache {
   }
 
   /**
-   * @param {Readonly<{ userId: string }>} user the trusted Step 04 authenticated-user context
+   * @param {Readonly<{ userId: string, kind: 'user' | 'staff' }>} user the trusted authenticated-user context
    * @param {{ correlationId?: string, signal?: AbortSignal }} [options]
    * @returns {Promise<{ ok: true, value: object, cacheState: 'hit' | 'refreshed' }
    *   | { ok: false, source: 'dependency' | 'validation' | 'cache' }>}
@@ -170,10 +174,11 @@ class UserRoleCache {
       return cancelledFailure()
     }
 
-    const entry = this.#entries.get(user.userId)
+    const key = cacheKey(user)
+    const entry = this.#entries.get(key)
     if (entry && this.#now() < entry.expiresAt) {
-      this.#entries.delete(user.userId)
-      this.#entries.set(user.userId, entry)
+      this.#entries.delete(key)
+      this.#entries.set(key, entry)
       this.#emit('user-role-cache.hit')
       return Object.freeze({
         ok: true,
@@ -198,8 +203,8 @@ class UserRoleCache {
 }
 
 /**
- * Process-local, bounded cache of validated user-role assignments, keyed only by the trusted stable user
- * identifier.
+ * Process-local, bounded cache of validated user-role assignments, keyed by the caller kind and the trusted stable
+ * user identifier.
  *
  * - Only Step 06 validated, immutable models are stored; failures (dependency or validation) are never
  *   cached and never become an empty role set.

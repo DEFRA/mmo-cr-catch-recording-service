@@ -1,7 +1,13 @@
 import { isAuthenticatedUserContext } from '#/authentication/entra/authenticated-user-context.js'
 
-// Explicit allow-list: an unknown (including a newer) schema version is never accepted optimistically
+// Explicit allow-list: an unknown (including a newer) schema version is never accepted optimistically.
 export const SUPPORTED_SCHEMA_VERSIONS = Object.freeze(['1.0'])
+// The user-role lookup additionally accepts 1.1, which carries the optional `principal` (display name and
+// role name snapshots). Role definitions stay on 1.0.
+export const SUPPORTED_USER_ROLES_SCHEMA_VERSIONS = Object.freeze([
+  '1.0',
+  '1.1'
+])
 
 // Conservative semantic bounds. A user's roles may be vessel-scoped, so the user-role bound is generous;
 // transport size is bounded separately by the client.
@@ -11,7 +17,8 @@ export const LIMITS = Object.freeze({
   maxCapabilitiesPerRole: 100,
   maxRoleCapabilityAssociations: 2000,
   maxIdentifierLength: 128,
-  maxVersionLength: 64
+  maxVersionLength: 64,
+  maxPrincipalTextLength: 200
 })
 
 const IDENTIFIER_FORMAT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/
@@ -42,6 +49,7 @@ export const AuthorizationDataFailure = Object.freeze({
   UNSUPPORTED_SCHEMA_VERSION: 'UNSUPPORTED_SCHEMA_VERSION',
   USER_ID_MISMATCH: 'USER_ID_MISMATCH',
   SERVICE_ID_MISMATCH: 'SERVICE_ID_MISMATCH',
+  INVALID_PRINCIPAL: 'INVALID_PRINCIPAL',
   INVALID_ROLE_ID: 'INVALID_ROLE_ID',
   DUPLICATE_ROLE_ID: 'DUPLICATE_ROLE_ID',
   INVALID_CAPABILITY_ID: 'INVALID_CAPABILITY_ID',
@@ -97,10 +105,8 @@ function requireArray(source, name, maximum) {
   return value
 }
 
-function validateSchemaVersion(body) {
-  if (
-    !SUPPORTED_SCHEMA_VERSIONS.includes(requireString(body, 'schemaVersion'))
-  ) {
+function validateSchemaVersion(body, supportedVersions) {
+  if (!supportedVersions.includes(requireString(body, 'schemaVersion'))) {
     reject(FAILURE.UNSUPPORTED_SCHEMA_VERSION)
   }
 }
@@ -191,17 +197,56 @@ function validateRoleDefinition(definition, state) {
   })
 }
 
+function validatePrincipalText(value, { nullable }) {
+  if (value === undefined || value === null) {
+    return null
+  }
+  if (
+    typeof value !== 'string' ||
+    value.length > LIMITS.maxPrincipalTextLength ||
+    (!nullable && value.length === 0)
+  ) {
+    reject(FAILURE.INVALID_PRINCIPAL)
+  }
+  return value
+}
+
+/**
+ * Parses the optional schema 1.1 `principal`. It carries only display snapshots: its `kind` is checked
+ * for shape but never used for authority, because the caller kind comes from the validating tenant.
+ */
+function parsePrincipal(body) {
+  if (!Object.hasOwn(body, 'principal')) {
+    return undefined
+  }
+  const { principal } = body
+  if (
+    !isPlainObject(principal) ||
+    !['user', 'staff'].includes(principal.kind)
+  ) {
+    reject(FAILURE.INVALID_PRINCIPAL)
+  }
+
+  return Object.freeze({
+    displayName: validatePrincipalText(principal.displayName, {
+      nullable: true
+    }),
+    roleName: validatePrincipalText(principal.roleName, { nullable: true })
+  })
+}
+
 function parseUserRoles(body, trustedUser) {
   if (!isPlainObject(body)) {
     reject(FAILURE.WRONG_FIELD_TYPE)
   }
 
-  validateSchemaVersion(body)
+  validateSchemaVersion(body, SUPPORTED_USER_ROLES_SCHEMA_VERSIONS)
   if (requireString(body, 'userId') !== trustedUser.userId) {
     reject(FAILURE.USER_ID_MISMATCH)
   }
   const definitionsVersion = validateDefinitionsVersion(body)
   const roles = requireArray(body, 'roles', LIMITS.maxUserRoles)
+  const principal = parsePrincipal(body)
 
   return Object.freeze({
     userId: trustedUser.userId,
@@ -210,7 +255,8 @@ function parseUserRoles(body, trustedUser) {
       roles,
       FAILURE.INVALID_ROLE_ID,
       FAILURE.DUPLICATE_ROLE_ID
-    )
+    ),
+    ...(principal ? { principal } : {})
   })
 }
 
@@ -219,7 +265,7 @@ function parseRoleDefinitions(body, serviceId) {
     reject(FAILURE.WRONG_FIELD_TYPE)
   }
 
-  validateSchemaVersion(body)
+  validateSchemaVersion(body, SUPPORTED_SCHEMA_VERSIONS)
   if (requireString(body, 'serviceId') !== serviceId) {
     reject(FAILURE.SERVICE_ID_MISMATCH)
   }
@@ -285,7 +331,8 @@ function validate(transportResult, parse) {
  *
  * @param {{ ok: boolean, body?: unknown }} transportResult
  * @param {Readonly<{ userId: string }>} trustedUser the Step 04 context the request was made for
- * @returns {{ ok: true, value: Readonly<{ userId: string, definitionsVersion: string, roleIds: ReadonlyArray<string> }> }
+ * @returns {{ ok: true, value: Readonly<{ userId: string, definitionsVersion: string, roleIds: ReadonlyArray<string>,
+ *   principal?: Readonly<{ displayName: string | null, roleName: string | null }> }> }
  *   | { ok: false, source: 'dependency', outcome: string, status: number | null }
  *   | { ok: false, source: 'validation', reason: string }}
  */
