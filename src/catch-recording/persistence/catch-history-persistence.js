@@ -1,7 +1,13 @@
+import { ObjectId } from 'mongodb'
+
 import { getCatchRecordCollection } from './catch-record-collection.js'
 import { getCatchHistoryCollection } from './catch-history-collection.js'
 import { toHistoryDocument, toHistoryEvent } from './catch-history-mapper.js'
 import { validateHistoryEventInput } from './catch-history-event.js'
+import {
+  enqueueLifecycleAuditEvent,
+  isAuditOutboxEnabled
+} from './audit-outbox-persistence.js'
 import { assertPlainString, assertSafeListLimit } from './persistence-guards.js'
 import {
   malformedHistoryDocumentError,
@@ -64,8 +70,9 @@ async function allocateHistorySequence(db, catchRecordId) {
 }
 
 /**
- * Appends exactly one Catch Record history event. Insert-only — never updates, replaces, or deletes an
- * existing event. Accepts an input already supplied by a later trusted application operation (the
+ * Appends exactly one Catch Record history event. When `AUDIT_OUTBOX_ENABLED` is on, the matching audit
+ * outbox entry is written in the same operation (ADR 0004). Insert-only — never updates, replaces, or
+ * deletes an existing event. Accepts an input already supplied by a later trusted application operation (the
  * business decision to emit the event, and the trusted timestamp/actor it carries, are not made here).
  * Does not mutate `input`.
  *
@@ -95,6 +102,12 @@ export async function appendCatchHistoryEvent(db, input) {
       ...event,
       ...(sequence === undefined ? {} : { sequence })
     })
+    if (isAuditOutboxEnabled()) {
+      // The audit event is derived from this very document and enqueued first, under the same id, so a
+      // history entry never exists without its audit event (it never throws: see enqueueLifecycleAuditEvent)
+      document._id = new ObjectId()
+      await enqueueLifecycleAuditEvent(db, document)
+    }
     const result = await collection.insertOne(document)
     insertedId = result.insertedId
   } catch (error) {

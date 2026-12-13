@@ -10,6 +10,8 @@ import {
   buildArtifactKey
 } from '#/catch-recording/artifact/artifact-keys.js'
 import { buildAdminSearchFields } from '#/catch-recording/domain/admin-search-text.js'
+import { configureAuditOutbox } from '#/catch-recording/persistence/audit-outbox-persistence.js'
+import { AUDIT_OUTBOX_COLLECTION } from '#/catch-recording/persistence/audit-outbox-collection.js'
 import { CATCH_RECORD_COLLECTION } from '#/catch-recording/persistence/catch-record-collection.js'
 import { newDraftExample } from '#/catch-recording/domain/__fixtures__/canonical-catch-record.fixtures.js'
 
@@ -155,7 +157,9 @@ describe('#admin-catch-records routes (MongoDB-backed)', () => {
 
   afterEach(async () => {
     await server.stop({ timeout: 0 })
+    configureAuditOutbox({ enabled: false })
     await db.collection(CATCH_RECORD_COLLECTION).deleteMany({})
+    await db.collection(AUDIT_OUTBOX_COLLECTION).deleteMany({})
   })
 
   describe('authorization', () => {
@@ -654,6 +658,26 @@ describe('#admin-catch-records routes (MongoDB-backed)', () => {
         )
         expect(response.headers['cache-control']).toContain('no-store')
         expect(response.payload).toBe('%PDF-1.7 receipt')
+      })
+
+      test('Should enqueue a TRIP_ARTIFACT_DOWNLOADED audit event only while the outbox is enabled', async () => {
+        const entries = () =>
+          db.collection(AUDIT_OUTBOX_COLLECTION).find({}).toArray()
+
+        await get(`${base}/submissions/2/pdf`)
+        expect(await entries()).toHaveLength(0)
+
+        configureAuditOutbox({ enabled: true })
+        const response = await get(`${base}/submissions/2/pdf`)
+
+        expect(response.statusCode).toBe(200)
+        const [entry] = await entries()
+        expect(entry.payload).toMatchObject({
+          action: { code: 'TRIP_ARTIFACT_DOWNLOADED' },
+          recordReference: { id: 'r-1' },
+          actor: { kind: 'staff', id: 'owner-1' },
+          details: { submissionNumber: 2, artifactType: 'pdf' }
+        })
       })
 
       test('Should stream the stored JSON snapshot', async () => {

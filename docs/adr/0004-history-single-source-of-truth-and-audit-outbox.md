@@ -41,3 +41,19 @@ Download/export events go to the outbox only. Emission is switched by `AUDIT_OUT
 ### Compliance & Governance
 
 - DEFRA logging/protective-monitoring standards (events to the SOC-facing audit log). None — fully compliant.
+
+## Implementation notes (Step 11)
+
+- **No shared transaction.** The decision called for the outbox entry to be written in the same transaction as the
+  history entry. This service uses no MongoDB transactions anywhere and its integration-test MongoDB is a
+  standalone server, so the outbox entry is instead inserted **immediately before** the history entry, with the
+  history document's pre-allocated `_id` as the `eventId`. A crash between the two writes can leave an audit event
+  with no history entry (the action did happen), never a history entry without its audit event. The residual
+  window - the record state change committed but the process dying before either write - already exists for the
+  history entry itself. Revisit if the platform moves to a replica-set transaction pattern.
+- **Outbox failures never block the operation.** A failed outbox write is logged (`audit-outbox-enqueue-failed`) and
+  the catch operation continues; this is a deliberate availability-over-completeness choice.
+- **`207` response shape assumed.** The relay reads `{ results: [{ eventId, status }] }`, treating `accepted` and
+  `duplicate` as delivered; the User Profile Service contract must confirm this before the flag is enabled.
+- **Poison events** are retried forever with capped backoff and surface through the oldest-pending alert; there is no
+  dead-letter state.

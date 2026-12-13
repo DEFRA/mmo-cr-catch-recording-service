@@ -176,6 +176,50 @@ export const config = convict({
       env: 'EXPORT_MAX_ROWS'
     }
   },
+  audit: {
+    outboxEnabled: {
+      doc: 'Turns on audit event emission: lifecycle, artifact-download and export events are written to the audit-outbox collection and delivered to the User Profile Service. Keep false until its POST /v1/audit-events endpoint and USER_PROFILE_SERVICE_TOKEN exist; while false nothing is written.',
+      format: Boolean,
+      default: false,
+      env: 'AUDIT_OUTBOX_ENABLED'
+    },
+    relayPollIntervalMs: {
+      doc: 'How often (milliseconds) the outbox relay looks for audit events due for delivery',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_POLL_INTERVAL_MS'
+    },
+    relayBatchSize: {
+      doc: 'Most audit events sent to the User Profile Service in one request (its limit is 500)',
+      format: 'nat',
+      default: 100,
+      env: 'AUDIT_RELAY_BATCH_SIZE'
+    },
+    relayRequestTimeoutMs: {
+      doc: 'Timeout in milliseconds for one audit delivery request',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_REQUEST_TIMEOUT_MS'
+    },
+    relayBackoffBaseMs: {
+      doc: 'First retry delay in milliseconds after a failed delivery; it doubles on each further failure',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_BACKOFF_BASE_MS'
+    },
+    relayBackoffMaxMs: {
+      doc: 'Longest retry delay in milliseconds between delivery attempts of one audit event',
+      format: 'nat',
+      default: 300_000,
+      env: 'AUDIT_RELAY_BACKOFF_MAX_MS'
+    },
+    alertOldestPendingMinutes: {
+      doc: 'An undelivered audit event older than this many minutes is reported as an alert condition (PRD §7: 15)',
+      format: 'nat',
+      default: 15,
+      env: 'AUDIT_ALERT_OLDEST_PENDING_MINUTES'
+    }
+  },
   entra: {
     userIssuer: {
       doc: 'Exact expected customer (fisher) tenant access-token issuer (the `iss` claim). Falls back to the deprecated ENTRA_ISSUER. Wildcards are rejected.',

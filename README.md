@@ -208,7 +208,21 @@ starting with `=`, `+`, `-`, `@`, a tab or a carriage return with `'`. `EXPORT_M
 an export: a filter matching more rows is refused with `422 EXPORT_TOO_LARGE` before anything is streamed (the
 response carries the limit, never a count) and the file itself is hard-limited to the cap. Rows are read through
 one batched cursor, so memory does not grow with the row count. Each export is logged as `trip-data-exported`
-(filter names, rows, caller); the durable `TRIP_DATA_EXPORTED` audit event arrives with the audit outbox.
+(filter names, rows, caller); while the audit outbox is enabled it is also recorded as a durable `TRIP_DATA_EXPORTED`
+audit event.
+
+### Audit outbox
+
+Admin UI Support audit events (trip created, submitted, received, amendment started, amended, note added, artifact
+downloaded, data exported) are queued in the `audit-outbox` collection and relayed to the User Profile Service
+`POST /v1/audit-events`. A lifecycle event is derived from the `catch-record-history` entry written by the same
+operation and shares its id; a failure to queue never fails the catch operation. A relay in one instance at a
+time (the `mongo-locks` leader lock) delivers batches idempotently on `eventId` and retries with exponential
+backoff, so a User Profile Service outage only delays audit delivery. `AUDIT_OUTBOX_ENABLED` (default `false`)
+switches emission on; do not enable it until the User Profile Service endpoint, `USER_PROFILE_SERVICE_URL` and
+`USER_PROFILE_SERVICE_TOKEN` exist. The `AUDIT_RELAY_*` and `AUDIT_ALERT_OLDEST_PENDING_MINUTES` settings are in
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md); monitoring is in the
+[runbook](./docs/catch-recording-operational-runbook.md#audit-outbox).
 
 ### OpenAPI contract
 

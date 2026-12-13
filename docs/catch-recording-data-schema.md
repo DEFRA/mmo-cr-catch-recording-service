@@ -445,6 +445,27 @@ retry) and serves the newest-first page read.
 
 ---
 
+### `audit-outbox`
+
+**Purpose.** The transactional-outbox queue of audit events awaiting delivery to the User Profile Service (Admin UI
+Support F-10, ADR 0004). Written only while `AUDIT_OUTBOX_ENABLED` is `true`; empty otherwise. Never read by a
+fisher or admin endpoint.
+
+**Shape.** `eventId` (the history entry's id for a lifecycle event; a random UUID for a download or export),
+`recordId` (or `null` for an export), `payload` (the F-10.2 audit event: `eventId`, `occurredAt`, `sourceService`,
+`recordType`, `recordReference`, `action`, `actor`, `subjectUser`, `vessel`, `details` - never note text or
+secrets), `status` (`PENDING` \| `DELIVERED`), `attempts`, `nextAttemptAt`, `createdAt`, and `lastErrorCode` after a
+failed attempt and `deliveredAt` once delivered.
+
+**Indexes.** `{ eventId: 1 }` unique (idempotent enqueue); `{ status: 1, nextAttemptAt: 1 }` (the relay's due read);
+`{ deliveredAt: 1 }` TTL, 7 days (only delivered entries carry the field, so a pending entry is never expired).
+
+**Lifecycle.** For a lifecycle event the outbox entry is written immediately **before** its history entry (see
+ADR 0004 for why this replaces a shared transaction), with the history document's own `_id` as `eventId`. The relay
+(single leader through `mongo-locks`) marks an entry `DELIVERED` only after the downstream confirms it.
+
+---
+
 ### Operational and template collections
 
 | Collection     | Purpose                                                                                                                                                                                                                    | Business data?                                                                  |
@@ -881,7 +902,11 @@ client can never probe object storage with an arbitrary, uncommitted key.
 | `mongo-locks`              | `{ id: 1 }`                                                                                      | Non-unique                          | `src/plugins/mongodb.js`                                                                       |
 | `example-data`             | `{ id: 1 }`                                                                                      | Non-unique                          | `src/plugins/mongodb.js` (template collection)                                                 |
 
-No MongoDB text, wildcard, partial, sparse, or TTL index exists anywhere in the service; staff free-text search uses derived trigram arrays with ordinary multikey indexes.
+| `audit-outbox` | `{ eventId: 1 }` | Unique | `audit-outbox-collection.js` (`ensureAuditOutboxIndexes`) |
+| `audit-outbox` | `{ status: 1, nextAttemptAt: 1 }` | Compound, non-unique | `audit-outbox-collection.js` (relay due read) |
+| `audit-outbox` | `{ deliveredAt: 1 }` | TTL, 7 days | `audit-outbox-collection.js` (removes delivered entries only) |
+
+The only TTL index is the `audit-outbox` delivered-entry one. No MongoDB text, wildcard, partial or sparse index exists anywhere in the service; staff free-text search uses derived trigram arrays with ordinary multikey indexes.
 
 ---
 

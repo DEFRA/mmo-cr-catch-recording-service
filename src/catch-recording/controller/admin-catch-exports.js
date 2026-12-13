@@ -72,6 +72,12 @@ export function describeExportFilters(filters) {
   return Object.keys(filters).filter((name) => filters[name] !== undefined)
 }
 
+function definedFilters(filters) {
+  return Object.fromEntries(
+    describeExportFilters(filters).map((name) => [name, filters[name]])
+  )
+}
+
 /**
  * Wraps the row source in the CSV text stream. The header is always written first; `onExported` is called
  * exactly once when the stream ends (or is abandoned) with the rows that actually left the service.
@@ -154,6 +160,7 @@ function buildResult({
         onExported({
           kind,
           filterNames: describeExportFilters(filters),
+          filters: definedFilters(filters),
           ...outcome
         })
     })

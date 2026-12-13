@@ -119,6 +119,43 @@ migration is additive and non-destructive; a failed or interrupted run is simply
 sequenced by live writes; their `timestamp` remains the authority for chronology. Interrupted runs may leave
 gaps in `sequence`, never duplicates.
 
+## Audit outbox
+
+Audit events (Admin UI Support F-10, ADR 0004) are queued in the `audit-outbox` collection and relayed to the User
+Profile Service `POST /v1/audit-events`. Nothing is queued while `AUDIT_OUTBOX_ENABLED=false` (the default).
+
+**Enable only when** the User Profile Service audit endpoint is deployed, `USER_PROFILE_SERVICE_URL` (https) and
+`USER_PROFILE_SERVICE_TOKEN` are set, and its `202`/`207` response contract has been confirmed (the relay reads a
+`207` as `{ "results": [{ "eventId", "status": "accepted" | "duplicate" | ... }] }`; an unreadable `207` retries the
+whole batch). With the flag on but no URL or token, events are queued and the service logs
+`Audit outbox enabled but the User Profile Service URL or token is not set`.
+
+**Behaviour.** One instance at a time delivers (the `audit-outbox-relay` `mongo-locks` lock; it frees itself after
+about two minutes if an instance dies). Each cycle (`AUDIT_RELAY_POLL_INTERVAL_MS`) sends due entries oldest first in
+batches of `AUDIT_RELAY_BATCH_SIZE`; delivery is idempotent on `eventId`, so a restart or repeat is safe. A failed
+attempt is retried after `AUDIT_RELAY_BACKOFF_BASE_MS` doubling up to `AUDIT_RELAY_BACKOFF_MAX_MS`. Delivered
+entries are removed after 7 days. Ordering is best effort, not guaranteed.
+
+**Monitor.**
+
+| Signal                                                                  | Meaning                                                                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| log `audit-outbox-stats` (`pendingCount`, `oldestPendingAgeSeconds`)    | Written after a cycle that delivered or failed events                                           |
+| log `audit-outbox-oldest-pending-over-threshold` (error, `alert: true`) | **Alert:** the oldest undelivered event is older than `AUDIT_ALERT_OLDEST_PENDING_MINUTES` (15) |
+| metrics `AuditEventsDelivered`, `AuditDeliveryFailures`                 | Per-cycle counts; a sustained failure rate means the downstream or the credential is bad        |
+| log `audit-outbox-enqueue-failed` (`eventId`)                           | An event could not be queued; the catch operation succeeded but its audit event is missing      |
+| log `audit-relay-cycle-failed`                                          | The relay hit a database fault; the next cycle retries                                          |
+
+**Respond to the alert.** Check the downstream status and `USER_PROFILE_SERVICE_TOKEN`; `lastErrorCode` on the stuck
+`audit-outbox` entries (`HTTP_<status>`, `TIMEOUT`, `NETWORK`, `UNREADABLE_RESPONSE`, `REJECTED`) names the cause.
+Entries are retried indefinitely; they are never dropped. A **poison event** the downstream rejects holds back only
+itself when the downstream answers `207` per event, but a whole-batch failure (for example `400`) also delays the
+events batched with it - there is no dead-letter state, so this is covered by the oldest-pending alert. If one event
+is stuck, raise it with the User Profile Service team; do not delete it without an audit decision.
+
+**Rollback.** Set `AUDIT_OUTBOX_ENABLED=false`: emission and delivery stop; queued entries are kept and resume
+when it is turned on again.
+
 ## Known operational gaps
 
 See `docs/catch-recording-known-risks.md` for the confirmed gaps (performance targets, retention/

@@ -5,6 +5,8 @@ import {
   DenialReason
 } from '#/authorization/capability-authorizer.js'
 import { buildAdminSearchFields } from '#/catch-recording/domain/admin-search-text.js'
+import { configureAuditOutbox } from '#/catch-recording/persistence/audit-outbox-persistence.js'
+import { AUDIT_OUTBOX_COLLECTION } from '#/catch-recording/persistence/audit-outbox-collection.js'
 import { CATCH_RECORD_COLLECTION } from '#/catch-recording/persistence/catch-record-collection.js'
 import { CATCH_ENTRIES_COLLECTION } from '#/catch-recording/persistence/catch-entries-collection.js'
 import { newDraftExample } from '#/catch-recording/domain/__fixtures__/canonical-catch-record.fixtures.js'
@@ -206,11 +208,13 @@ describe('#admin CSV export routes (MongoDB-backed)', () => {
 
   afterEach(async () => {
     modules.config.set('adminRoutes.exportMaxRows', 50_000)
+    configureAuditOutbox({ enabled: false })
     await server.stop({ timeout: 0 })
     await Promise.all(
       [
         CATCH_RECORD_COLLECTION,
         CATCH_ENTRIES_COLLECTION,
+        AUDIT_OUTBOX_COLLECTION,
         'catch-record-notes'
       ].map((name) => db.collection(name).deleteMany({}))
     )
@@ -378,6 +382,33 @@ describe('#admin CSV export routes (MongoDB-backed)', () => {
           actorRole: 'MMO admin'
         }
       ])
+    })
+  })
+
+  describe('TRIP_DATA_EXPORTED audit outbox', () => {
+    test('Should enqueue one durable event carrying the filter values, only while enabled', async () => {
+      await seedTrip({ id: 'r-1', reference: 'GBR-A-051026-000001' })
+      const entries = () =>
+        db.collection(AUDIT_OUTBOX_COLLECTION).find({}).toArray()
+
+      await getAs(RECORDS_URL, '?vessel=quatro')
+      expect(await entries()).toHaveLength(0)
+
+      configureAuditOutbox({ enabled: true })
+      await getAs(RECORDS_URL, '?vessel=quatro')
+
+      const [entry] = await entries()
+      expect(entry.payload).toMatchObject({
+        action: { code: 'TRIP_DATA_EXPORTED' },
+        actor: { kind: 'staff', id: 'owner-1', role: 'MMO admin' },
+        details: {
+          exportKind: 'catch-records',
+          filters: { vessel: 'quatro' },
+          rowCount: 1,
+          completed: true
+        }
+      })
+      expect(logged[logged.length - 1]).not.toHaveProperty('filters')
     })
   })
 

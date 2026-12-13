@@ -15,6 +15,7 @@ import {
   getAdminCatchRecord,
   searchAdminCatchRecords
 } from '#/catch-recording/controller/admin-catch-records.js'
+import { recordArtifactDownloadAudit } from '#/catch-recording/audit/audit-staff-events.js'
 import { ADMIN_DISPLAY_STATUSES } from '#/catch-recording/domain/admin-display-status.js'
 import { MAX_SEARCH_TERM_LENGTH } from '#/catch-recording/domain/admin-search-text.js'
 import { CATCH_RECORD_REFERENCE_PATTERN } from '#/catch-recording/domain/catch-record-reference.js'
@@ -201,15 +202,28 @@ async function addNoteHandler(request, h) {
 }
 
 const artifactHandler = (artifactType) => async (request, h) => {
-  const { body, contentType, filename } = await retrieveAdminSubmissionArtifact(
-    {
+  const { body, contentType, filename, catchRecordId } =
+    await retrieveAdminSubmissionArtifact({
       db: request.db,
       catchArtifactStore: request.catchArtifactStore,
       reference: request.params.reference,
       submissionNumber: request.params.submissionNumber,
       artifactType
-    }
-  )
+    })
+
+  const caller = getCallerSnapshot(request)
+  await recordArtifactDownloadAudit({
+    db: request.db,
+    catchRecordId,
+    actor: {
+      kind: 'staff',
+      id: request.auth.credentials.userId,
+      displayName: caller.displayName,
+      role: caller.roleName
+    },
+    submissionNumber: request.params.submissionNumber,
+    artifactType
+  })
 
   return h
     .response(body)

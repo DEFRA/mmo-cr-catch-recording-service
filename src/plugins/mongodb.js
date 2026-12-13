@@ -5,6 +5,7 @@ import { ensureCatchRecordIndexes } from '#/catch-recording/persistence/catch-pe
 import { ensureCatchHistoryIndexes } from '#/catch-recording/persistence/catch-history-persistence.js'
 import { ensureCatchEntryIndexes } from '#/catch-recording/persistence/catch-entries-collection.js'
 import { ensureCatchNoteIndexes } from '#/catch-recording/persistence/catch-notes-collection.js'
+import { ensureAuditOutboxIndexes } from '#/catch-recording/persistence/audit-outbox-collection.js'
 import { ensureCatchIdempotencyIndexes } from '#/catch-recording/persistence/catch-idempotency-persistence.js'
 import { ensureVesselProfileIndexes } from '#/catch-recording/persistence/vessel-profile-persistence.js'
 
@@ -57,4 +58,5 @@ async function createIndexes(db) {
   await ensureCatchNoteIndexes(db)
   await ensureCatchIdempotencyIndexes(db)
   await ensureVesselProfileIndexes(db)
+  await ensureAuditOutboxIndexes(db)
 }

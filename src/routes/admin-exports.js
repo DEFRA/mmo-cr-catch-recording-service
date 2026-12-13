@@ -5,6 +5,7 @@ import {
   exportAdminCatchEntries,
   exportAdminCatchRecords
 } from '#/catch-recording/controller/admin-catch-exports.js'
+import { recordDataExportAudit } from '#/catch-recording/audit/audit-staff-events.js'
 import { getCallerSnapshot } from '#/routes/caller-snapshot.js'
 import { searchQuerySchema as catchRecordSearchQuerySchema } from '#/routes/admin-catch-records.js'
 import { searchQuerySchema as catchEntrySearchQuerySchema } from '#/routes/admin-catch-entries.js'
@@ -12,16 +13,16 @@ import { searchQuerySchema as catchEntrySearchQuerySchema } from '#/routes/admin
 const HTTP_STATUS_OK = 200
 
 /**
- * The extension point for the `TRIP_DATA_EXPORTED` audit event (Admin UI Support F-10). The export is
- * recorded as a structured log line carrying the filter names (never their values, which can be personal
- * data), the rows that left the service and the caller; the audit outbox (Step 11) replaces this with a
- * durable event carrying the filters.
+ * The `TRIP_DATA_EXPORTED` audit (Admin UI Support F-10). The export is recorded as a structured log line
+ * carrying the filter names (never their values, which can be personal data), the rows that left the
+ * service and the caller, and - while the audit outbox is enabled - as a durable outbox event that also
+ * carries the filters, which the audit log needs to show what data left the service.
  */
 function buildExportAuditHook(request) {
   const caller = getCallerSnapshot(request)
   const actorUserId = request.auth.credentials.userId
 
-  return ({ kind, filterNames, rowCount, completed }) => {
+  return async ({ kind, filterNames, filters, rowCount, completed }) => {
     request.logger.info(
       {
         event: 'trip-data-exported',
@@ -34,6 +35,19 @@ function buildExportAuditHook(request) {
       },
       'trip-data-exported'
     )
+    await recordDataExportAudit({
+      db: request.db,
+      actor: {
+        kind: 'staff',
+        id: actorUserId,
+        displayName: caller.displayName,
+        role: caller.roleName
+      },
+      exportKind: kind,
+      filters,
+      rowCount,
+      completed
+    })
   }
 }
 
