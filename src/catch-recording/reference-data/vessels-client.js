@@ -58,6 +58,8 @@ function hasValidVesselFields(body) {
  * @returns {{ id: string, name: string, namePln: string|null, identifiers: object, lengthOverallMetres:
  *   number, status: string, activeFrom: string, activeTo: string|null } | null}
  */
+const MAX_PORT_CODE_LENGTH = 20
+
 /**
  * Admin-only vessel facts (Admin UI Support F-2.2). Both are optional upstream and read leniently: a
  * missing or malformed value becomes `null` and never rejects an otherwise valid vessel.
@@ -73,7 +75,7 @@ function readAdminPort(value) {
     isNonEmptyString(value.name)
   ) {
     return Object.freeze({
-      code: value.code.trim().slice(0, 20),
+      code: value.code.trim().slice(0, MAX_PORT_CODE_LENGTH),
       name: value.name.trim().slice(0, 100)
     })
   }

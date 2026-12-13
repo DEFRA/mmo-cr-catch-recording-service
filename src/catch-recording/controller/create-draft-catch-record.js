@@ -237,6 +237,55 @@ async function resolveCatchRecordReference({
   })
 }
 
+/** Builds, inserts and records the creation history of a new DRAFT; returns the stored record and its id. */
+async function persistNewDraft({
+  db,
+  catchRecordReference,
+  ownerUserId,
+  vessel,
+  vesselId,
+  channel,
+  authenticationContext,
+  callerSnapshot
+}) {
+  const id = randomUUID()
+  const vesselRole = deriveVesselRole({
+    vesselId,
+    grantedRoles: callerSnapshot.grantedRoles,
+    roleName: callerSnapshot.roleName
+  })
+  const draft = buildNewDraft({
+    id,
+    catchRecordReference,
+    ownerUserId,
+    vessel,
+    channel,
+    createdBySnapshot: buildCreatedBySnapshot({
+      userId: ownerUserId,
+      displayName: callerSnapshot.displayName,
+      vesselRole
+    })
+  })
+
+  const created = await createCatchRecord(db, draft)
+
+  await appendCatchHistoryEvent(db, {
+    catchRecordId: id,
+    ownerUserId,
+    eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_CREATED,
+    timestamp: draft.createdAt,
+    actorUserId: ownerUserId,
+    actor: buildCallerActor({
+      authenticationContext,
+      callerSnapshot,
+      vesselId
+    }),
+    channel
+  })
+
+  return { created, id }
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -322,39 +371,15 @@ export async function createDraftCatchRecord({
     businessTimezone
   })
 
-  const id = randomUUID()
-  const vesselRole = deriveVesselRole({
-    vesselId,
-    grantedRoles: callerSnapshot.grantedRoles,
-    roleName: callerSnapshot.roleName
-  })
-  const draft = buildNewDraft({
-    id,
+  const { created, id } = await persistNewDraft({
+    db,
     catchRecordReference,
     ownerUserId,
     vessel,
+    vesselId,
     channel: resolvedChannel.channel,
-    createdBySnapshot: buildCreatedBySnapshot({
-      userId: ownerUserId,
-      displayName: callerSnapshot.displayName,
-      vesselRole
-    })
-  })
-
-  const created = await createCatchRecord(db, draft)
-
-  await appendCatchHistoryEvent(db, {
-    catchRecordId: id,
-    ownerUserId,
-    eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_CREATED,
-    timestamp: draft.createdAt,
-    actorUserId: ownerUserId,
-    actor: buildCallerActor({
-      authenticationContext,
-      callerSnapshot,
-      vesselId
-    }),
-    channel: resolvedChannel.channel
+    authenticationContext,
+    callerSnapshot
   })
 
   if (idempotencyKey) {

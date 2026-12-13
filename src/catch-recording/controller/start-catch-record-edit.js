@@ -92,6 +92,59 @@ async function startIdempotencyClaim({
   return { fingerprint, claim }
 }
 
+/** Returns the record to DRAFT with the attributed amendment and appends the `EDIT_STARTED` event. */
+async function applyAmendmentStart({
+  db,
+  authenticationContext,
+  callerSnapshot,
+  catchRecord,
+  catchRecordId,
+  ownerUserId,
+  expectedVersion,
+  amendmentReason
+}) {
+  const now = trustedNowIso()
+  const actor = buildCallerActor({
+    authenticationContext,
+    callerSnapshot,
+    vesselId: catchRecord.vessel?.id
+  })
+
+  const updated = await applyEditStart(db, {
+    id: catchRecordId,
+    ownerUserId,
+    expectedVersion,
+    amendmentReason,
+    amendment: buildAmendment({
+      reason: amendmentReason,
+      amendedBy: actor,
+      amendedAt: now
+    }),
+    updatedAt: now,
+    updatedBy: ownerUserId
+  })
+
+  if (!updated) {
+    throw catchRecordNotFoundError()
+  }
+
+  await appendCatchHistoryEvent(db, {
+    catchRecordId,
+    ownerUserId,
+    eventType: CATCH_HISTORY_EVENT_TYPES.EDIT_STARTED,
+    timestamp: now,
+    actorUserId: ownerUserId,
+    actor,
+    // The amendment that will become submission `numberOfSubmissions + 1`
+    metadata: {
+      amendmentNumber: catchRecord.numberOfSubmissions,
+      reason: amendmentReason
+    }
+  })
+
+  return updated
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -150,43 +203,15 @@ export async function startCatchRecordEdit({
     throw editStartIneligibleError()
   }
 
-  const now = trustedNowIso()
-  const actor = buildCallerActor({
+  const updated = await applyAmendmentStart({
+    db,
     authenticationContext,
     callerSnapshot,
-    vesselId: catchRecord.vessel?.id
-  })
-
-  const updated = await applyEditStart(db, {
-    id: catchRecordId,
-    ownerUserId,
-    expectedVersion,
-    amendmentReason,
-    amendment: buildAmendment({
-      reason: amendmentReason,
-      amendedBy: actor,
-      amendedAt: now
-    }),
-    updatedAt: now,
-    updatedBy: ownerUserId
-  })
-
-  if (!updated) {
-    throw catchRecordNotFoundError()
-  }
-
-  await appendCatchHistoryEvent(db, {
+    catchRecord,
     catchRecordId,
     ownerUserId,
-    eventType: CATCH_HISTORY_EVENT_TYPES.EDIT_STARTED,
-    timestamp: now,
-    actorUserId: ownerUserId,
-    actor,
-    // The amendment that will become submission `numberOfSubmissions + 1`
-    metadata: {
-      amendmentNumber: catchRecord.numberOfSubmissions,
-      reason: amendmentReason
-    }
+    expectedVersion,
+    amendmentReason
   })
 
   const response = buildStandardSaveResponse(updated)

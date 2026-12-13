@@ -74,19 +74,8 @@ function assertNonEmptyString(value, fieldName) {
   }
 }
 
-/**
- * Maps a stored MongoDB history document back to a framework-neutral history event.
- *
- * Returns only the approved fields — the MongoDB `_id` is converted to the framework-neutral `id`
- * (a hex string, never a raw `ObjectId` instance) and any unknown stored field is excluded, never
- * silently becoming an output field. Fails safely (throws `TypeError`, caught and translated by the
- * caller into a safe `ApplicationError`) for a non-object document, a missing/invalid `_id`,
- * `catchRecordId`, `ownerUserId`, `actorUserId`, `timestamp`, or an unsupported `eventType`.
- *
- * @param {object} document
- * @returns {object} The framework-neutral history event.
- */
-export function toHistoryEvent(document) {
+/** Throws a `TypeError` unless the stored document carries every required, trusted history field. */
+function assertStoredEventDocument(document) {
   if (document === null || typeof document !== 'object') {
     throw new TypeError('Stored history event document is not an object')
   }
@@ -107,6 +96,36 @@ export function toHistoryEvent(document) {
       'Stored history event document has an invalid "eventType" field'
     )
   }
+}
+
+/** A legacy event has no structured actor: it is the owner acting as themselves. */
+function resolveActor(document) {
+  if (document.actor === undefined || document.actor === null) {
+    return {
+      kind: 'user',
+      id: document.actorUserId,
+      displayName: null,
+      role: null
+    }
+  }
+
+  return cloneActor(document.actor)
+}
+
+/**
+ * Maps a stored MongoDB history document back to a framework-neutral history event.
+ *
+ * Returns only the approved fields — the MongoDB `_id` is converted to the framework-neutral `id`
+ * (a hex string, never a raw `ObjectId` instance) and any unknown stored field is excluded, never
+ * silently becoming an output field. Fails safely (throws `TypeError`, caught and translated by the
+ * caller into a safe `ApplicationError`) for a non-object document, a missing/invalid `_id`,
+ * `catchRecordId`, `ownerUserId`, `actorUserId`, `timestamp`, or an unsupported `eventType`.
+ *
+ * @param {object} document
+ * @returns {object} The framework-neutral history event.
+ */
+export function toHistoryEvent(document) {
+  assertStoredEventDocument(document)
 
   const event = {
     id:
@@ -119,16 +138,7 @@ export function toHistoryEvent(document) {
     event[field] = document[field]
   }
 
-  // A legacy event has no structured actor: it is the owner acting as themselves
-  event.actor =
-    document.actor === undefined || document.actor === null
-      ? {
-          kind: 'user',
-          id: document.actorUserId,
-          displayName: null,
-          role: null
-        }
-      : cloneActor(document.actor)
+  event.actor = resolveActor(document)
   copyOptionalFields(event, document)
 
   const metadata = cloneMetadata(document.metadata)

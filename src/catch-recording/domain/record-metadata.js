@@ -142,9 +142,8 @@ export function deriveRetainedCatch(catchRecord) {
 
 function toUtcDay(isoDate) {
   const match = ISO_DATE_PREFIX.exec(isoDate ?? '')
-  return match
-    ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-    : null
+  const [, year, month, day] = match ?? []
+  return match ? Date.UTC(Number(year), Number(month) - 1, Number(day)) : null
 }
 
 /**

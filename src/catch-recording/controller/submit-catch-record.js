@@ -540,15 +540,10 @@ export async function submitCatchRecord({
   correlationId
 }) {
   const ownerUserId = authenticationContext?.userId
+  const target = { db, ownerUserId, catchRecordId, expectedVersion }
 
   const { catchRecord, isResubmission, idempotency, replayResponse } =
-    await loadSubmissionContext({
-      db,
-      ownerUserId,
-      catchRecordId,
-      idempotencyKey,
-      expectedVersion
-    })
+    await loadSubmissionContext({ ...target, idempotencyKey })
 
   if (replayResponse) {
     return replayResponse
@@ -583,11 +578,8 @@ export async function submitCatchRecord({
   )
 
   const updated = await commitSubmission({
-    db,
+    ...target,
     catchRecord,
-    catchRecordId,
-    ownerUserId,
-    expectedVersion,
     submissionNumber,
     snapshot,
     artifactMetadata,

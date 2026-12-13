@@ -15,7 +15,11 @@ export const ADMIN_DISPLAY_STATUSES = Object.freeze({
  */
 export function deriveAdminDisplayStatus(catchRecord) {
   const submissions = catchRecord?.numberOfSubmissions
-  if (!Number.isInteger(submissions) || submissions < 1) {
+  if (
+    typeof submissions !== 'number' ||
+    !Number.isInteger(submissions) ||
+    submissions < 1
+  ) {
     return null
   }
 
