@@ -46,4 +46,24 @@ export async function ensureCatchRecordIndexes(db) {
 
   await collection.createIndex({ catchRecordReference: 1 }, { unique: true })
   await collection.createIndex({ ownerUserId: 1, createdAt: -1, _id: 1 })
+
+  // Admin UI Support (additive): the staff list sorts and filters by trip end date, so every index ends in
+  // `trip.dateEnded` (descending) and the default list is covered without an in-memory sort. Text search
+  // indexes are added with the search feature.
+  await collection.createIndex({
+    numberOfSubmissions: 1,
+    'trip.dateEnded': -1,
+    _id: 1
+  })
+  await collection.createIndex({
+    lateSubmission: 1,
+    numberOfSubmissions: 1,
+    'trip.dateEnded': -1
+  })
+  await collection.createIndex({ 'vessel.id': 1, 'trip.dateEnded': -1 })
+  await collection.createIndex({
+    'createdBySnapshot.userId': 1,
+    'trip.dateEnded': -1
+  })
+  await collection.createIndex({ channel: 1, 'trip.dateEnded': -1 })
 }

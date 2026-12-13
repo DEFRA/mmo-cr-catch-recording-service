@@ -104,7 +104,11 @@ describe('#entraAuthentication with a workforce (staff) tenant', () => {
     const response = await get(await staffToken())
 
     expect(response.statusCode).toBe(200)
-    expect(response.result.user).toEqual({ userId: SUBJECT, kind: 'staff' })
+    expect(response.result.user).toEqual({
+      userId: SUBJECT,
+      kind: 'staff',
+      clientId: null
+    })
   })
 
   test('Should classify the same subject from the customer tenant as user', async () => {
@@ -113,7 +117,11 @@ describe('#entraAuthentication with a workforce (staff) tenant', () => {
     )
 
     expect(response.statusCode).toBe(200)
-    expect(response.result.user).toEqual({ userId: SUBJECT, kind: 'user' })
+    expect(response.result.user).toEqual({
+      userId: SUBJECT,
+      kind: 'user',
+      clientId: null
+    })
   })
 
   test('Should ignore kind, roles and groups claims on a customer token', async () => {
@@ -129,7 +137,11 @@ describe('#entraAuthentication with a workforce (staff) tenant', () => {
     )
 
     expect(response.statusCode).toBe(200)
-    expect(response.result.user).toEqual({ userId: SUBJECT, kind: 'user' })
+    expect(response.result.user).toEqual({
+      userId: SUBJECT,
+      kind: 'user',
+      clientId: null
+    })
   })
 
   test('Should reject a token from an unlisted issuer without any key lookup', async () => {

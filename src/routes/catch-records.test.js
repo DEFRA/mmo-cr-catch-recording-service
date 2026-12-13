@@ -111,8 +111,10 @@ function fakeDb() {
         }),
         find: vi.fn((filter = {}) => {
           const matches = [...historyStore.values()].filter((document) =>
-            Object.entries(filter).every(
-              ([key, value]) => document[key] === value
+            Object.entries(filter).every(([key, value]) =>
+              value?.$nin
+                ? !value.$nin.includes(document[key])
+                : document[key] === value
             )
           )
           return {
@@ -307,6 +309,39 @@ describe('POST /v1/catch-records', () => {
     expect(body.status).toBe('DRAFT')
     expect(body.catchRecordReference).toMatch(/^GBR-RSS123456-\d{6}-\d{6}$/)
     expect(body.version).toBe(1)
+  })
+
+  test('rejects a channel the calling client may not use with 422 CHANNEL_NOT_PERMITTED', async () => {
+    const { server } = await createTestServer()
+    // The channel is rejected before any reference-data call is made
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/catch-records',
+      headers: { authorization: 'Bearer token-1' },
+      payload: { vesselId: 'vessel-1', channel: 'helpline' }
+    })
+
+    expect(response.statusCode).toBe(422)
+    expect(JSON.parse(response.payload).code).toBe('CHANNEL_NOT_PERMITTED')
+  })
+
+  test('rejects a client-supplied actor or unknown channel with 400', async () => {
+    const { server } = await createTestServer()
+
+    for (const payload of [
+      { vesselId: 'vessel-1', actor: { kind: 'staff', id: 'x' } },
+      { vesselId: 'vessel-1', channel: 'fax' }
+    ]) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/v1/catch-records',
+        headers: { authorization: 'Bearer token-1' },
+        payload
+      })
+
+      expect(response.statusCode).toBe(400)
+    }
   })
 
   test('rejects a missing vesselId with a safe 400', async () => {
@@ -2302,11 +2337,8 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     ['is missing', undefined],
     ['is an empty payload', {}],
     ['is blank', { amendmentReason: '   ' }],
-    ['is longer than 200 characters', { amendmentReason: 'a'.repeat(201) }],
-    [
-      'contains non-alphanumeric characters',
-      { amendmentReason: 'bad; reason!' }
-    ],
+    ['is longer than 500 characters', { amendmentReason: 'a'.repeat(501) }],
+    ['contains control characters', { amendmentReason: 'bad\u0007 reason' }],
     ['is not a string', { amendmentReason: 12345 }],
     ['has an unknown extra key', { amendmentReason: 'ok', extra: 'x' }]
   ])(
@@ -2329,7 +2361,13 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
     }
   )
 
-  test('accepts an amendmentReason of exactly 200 characters', async () => {
+  test.each([
+    ['exactly 500 characters', 'a'.repeat(500)],
+    [
+      'plain text with punctuation',
+      "Corrected landing weight (per helpline call); owner's request."
+    ]
+  ])('accepts an amendmentReason of %s', async (_name, amendmentReason) => {
     const { server, db } = await createTestServer()
     db.collections['catch-records'].seed(submittedDraftDocument())
 
@@ -2337,7 +2375,7 @@ describe('POST /v1/catch-records/{catchRecordId}/edit-start', () => {
       method: 'POST',
       url: '/v1/catch-records/record-1/edit-start',
       headers: { authorization: 'Bearer token-1', 'if-match': '1' },
-      payload: { amendmentReason: 'a'.repeat(200) }
+      payload: { amendmentReason }
     })
 
     expect(response.statusCode).toBe(200)

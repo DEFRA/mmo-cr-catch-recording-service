@@ -10,6 +10,12 @@ import {
   generateCatchRecordReference,
   isValidCatchRecordReferenceFormat
 } from '#/catch-recording/domain/catch-record-reference.js'
+import { resolveRecordChannel } from '#/catch-recording/domain/channel-policy.js'
+import {
+  buildCallerActor,
+  buildCreatedBySnapshot,
+  deriveVesselRole
+} from '#/catch-recording/domain/record-metadata.js'
 import { resolveVessel } from '#/catch-recording/reference-data/vessel-resolution.js'
 import {
   createCatchRecord,
@@ -51,7 +57,8 @@ import { buildStandardSaveResponse } from './standard-save-response.js'
 
 const DRAFT_CREATION_ALLOWED_FIELDS = Object.freeze([
   'vesselId',
-  'catchRecordReference'
+  'catchRecordReference',
+  'channel'
 ])
 const DRAFT_CREATION_ALLOWED_RESULT_FIELDS = Object.freeze([
   'id',
@@ -82,7 +89,22 @@ function validateSuppliedCatchRecordReferenceFormat(catchRecordReference) {
   }
 }
 
-function buildNewDraft({ id, catchRecordReference, ownerUserId, vessel }) {
+function channelNotPermittedError() {
+  return new ApplicationError({
+    category: 'BUSINESS_VALIDATION_FAILURE',
+    code: 'CHANNEL_NOT_PERMITTED',
+    message: 'The requested channel is not permitted for this client.'
+  })
+}
+
+function buildNewDraft({
+  id,
+  catchRecordReference,
+  ownerUserId,
+  vessel,
+  channel,
+  createdBySnapshot
+}) {
   const now = trustedNowIso()
 
   return {
@@ -99,6 +121,9 @@ function buildNewDraft({ id, catchRecordReference, ownerUserId, vessel }) {
     speciesNotLanded: [],
     createdAt: now,
     createdBy: ownerUserId,
+    createdBySnapshot,
+    channel,
+    historySequence: 0,
     updatedAt: now,
     updatedBy: ownerUserId,
     ...NEW_DRAFT_DEFAULTS
@@ -141,7 +166,8 @@ async function startIdempotencyClaim({
   ownerUserId,
   idempotencyKey,
   vesselId,
-  catchRecordReference
+  catchRecordReference,
+  requestedChannel
 }) {
   const fingerprint = computeRequestFingerprint({
     operationScope: IDEMPOTENCY_OPERATION_SCOPES.DRAFT_CREATION,
@@ -149,7 +175,8 @@ async function startIdempotencyClaim({
     allowedFields: DRAFT_CREATION_ALLOWED_FIELDS,
     semanticInput: {
       vesselId,
-      ...(catchRecordReference ? { catchRecordReference } : {})
+      ...(catchRecordReference ? { catchRecordReference } : {}),
+      ...(requestedChannel ? { channel: requestedChannel } : {})
     }
   })
 
@@ -218,6 +245,11 @@ async function resolveCatchRecordReference({
  * @param {unknown} input.vesselId client-supplied vessel selection
  * @param {string|undefined} [input.catchRecordReference] optional client-supplied friendly reference
  *   (Step 43). When omitted, the service generates one as before.
+ * @param {string|undefined} [input.channel] optional, untrusted requested channel; validated against the
+ *   calling client registration (`channelClientMap`), defaulting to that client's configured channel
+ * @param {object} [input.callerSnapshot] trusted caller facts (`clientId`, `displayName`, `roleName`,
+ *   `grantedRoles`) used for the creator snapshot; no actor is ever read from the request
+ * @param {object} [input.channelClientMap] configured client registration to channel policy
  * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
  * @param {string} input.businessTimezone approved business timezone (`config.get('businessTimezone')`)
  * @param {string} [input.correlationId]
@@ -229,11 +261,23 @@ export async function createDraftCatchRecord({
   authenticationContext,
   vesselId,
   catchRecordReference: suppliedCatchRecordReference,
+  channel: requestedChannel,
+  callerSnapshot = {},
+  channelClientMap = {},
   idempotencyKey,
   businessTimezone,
   correlationId
 }) {
   requireVesselId(vesselId)
+
+  const resolvedChannel = resolveRecordChannel({
+    requestedChannel,
+    clientId: callerSnapshot.clientId ?? authenticationContext?.clientId,
+    channelClientMap
+  })
+  if (!resolvedChannel.ok) {
+    throw channelNotPermittedError()
+  }
 
   if (suppliedCatchRecordReference) {
     validateSuppliedCatchRecordReferenceFormat(suppliedCatchRecordReference)
@@ -248,7 +292,8 @@ export async function createDraftCatchRecord({
       ownerUserId,
       idempotencyKey,
       vesselId,
-      catchRecordReference: suppliedCatchRecordReference
+      catchRecordReference: suppliedCatchRecordReference,
+      requestedChannel
     })
 
     if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
@@ -278,11 +323,22 @@ export async function createDraftCatchRecord({
   })
 
   const id = randomUUID()
+  const vesselRole = deriveVesselRole({
+    vesselId,
+    grantedRoles: callerSnapshot.grantedRoles,
+    roleName: callerSnapshot.roleName
+  })
   const draft = buildNewDraft({
     id,
     catchRecordReference,
     ownerUserId,
-    vessel
+    vessel,
+    channel: resolvedChannel.channel,
+    createdBySnapshot: buildCreatedBySnapshot({
+      userId: ownerUserId,
+      displayName: callerSnapshot.displayName,
+      vesselRole
+    })
   })
 
   const created = await createCatchRecord(db, draft)
@@ -292,7 +348,13 @@ export async function createDraftCatchRecord({
     ownerUserId,
     eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_CREATED,
     timestamp: draft.createdAt,
-    actorUserId: ownerUserId
+    actorUserId: ownerUserId,
+    actor: buildCallerActor({
+      authenticationContext,
+      callerSnapshot,
+      vesselId
+    }),
+    channel: resolvedChannel.channel
   })
 
   if (idempotencyKey) {

@@ -142,6 +142,7 @@ function collectGrants(roleIds, capabilitiesByRole, capabilityId) {
   // vessel part is a placeholder that evaluate() ignores)
   let unknownRoleCount = 0
   const grantingVesselIds = new Set()
+  const grantingRoles = []
   for (const assignedRoleId of roleIds) {
     const scoped = parseVesselScopedRole(assignedRoleId)
     const capabilities = scoped && capabilitiesByRole.get(scoped.roleId)
@@ -149,19 +150,21 @@ function collectGrants(roleIds, capabilitiesByRole, capabilityId) {
       unknownRoleCount += 1
     } else if (capabilities.has(capabilityId)) {
       grantingVesselIds.add(scoped.vesselId)
+      grantingRoles.push(scoped)
     } else {
       // a known role that does not grant this capability neither grants nor counts as unknown
     }
   }
 
-  return { unknownRoleCount, grantingVesselIds }
+  return { unknownRoleCount, grantingVesselIds, grantingRoles }
 }
 
 function evaluate(
   roleIds,
   snapshot,
   { capabilityId, vesselId, isStaff },
-  context
+  context,
+  principal
 ) {
   const { capabilitiesByRole, knownCapabilities } = indexOf(snapshot)
   const base = {
@@ -178,7 +181,7 @@ function evaluate(
     })
   }
 
-  const { unknownRoleCount, grantingVesselIds } = collectGrants(
+  const { unknownRoleCount, grantingVesselIds, grantingRoles } = collectGrants(
     roleIds,
     capabilitiesByRole,
     capabilityId
@@ -192,7 +195,8 @@ function evaluate(
           ...base,
           callerKind: CallerKind.STAFF,
           grantedVesselIds: Object.freeze([]),
-          unknownRoleCount
+          unknownRoleCount,
+          ...principalFields(principal)
         })
       : deniedForRoles(roleIds, unknownRoleCount, base)
   }
@@ -209,11 +213,21 @@ function evaluate(
       grantedVesselIds: Object.freeze(
         vesselId === undefined ? [...grantingVesselIds] : [vesselId]
       ),
-      unknownRoleCount
+      unknownRoleCount,
+      // the granting `[vessel]--[role]` assignments, so a caller can snapshot its own role for a vessel
+      grantedRoles: Object.freeze(
+        grantingRoles.map((role) => Object.freeze({ ...role }))
+      ),
+      ...principalFields(principal)
     })
   }
 
   return deniedForRoles(roleIds, unknownRoleCount, base)
+}
+
+/** The optional display snapshot of the caller (never an authority); omitted when not published. */
+function principalFields(principal) {
+  return principal ? { principal } : {}
 }
 
 function deniedForRoles(roleIds, unknownRoleCount, base) {
@@ -294,7 +308,8 @@ async function decide(
       userRoleCacheState,
       roleDefinitionsCacheState: definitions.cacheState,
       staleDefinitionsUsed: definitions.freshness === SnapshotState.STALE
-    }
+    },
+    userRoles.value.principal
   )
 }
 

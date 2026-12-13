@@ -627,6 +627,22 @@ Decisions recorded:
 - The mock User Profile Service needs no authentication at this stage; production service-to-service
   authentication remains a future production concern.
 
+## Admin UI Support metadata configuration (Step 03)
+
+- `CHANNEL_CLIENT_MAP` (JSON object, default `{}`) maps a validated client registration id (`azp`, falling back
+  to `appid`, from the access token) to the channels that client may use, for example
+  `{"<client-id>": {"permitted": ["web"], "default": "web"}}`. The channel is never taken from the request
+  alone: a client may request only a permitted channel (otherwise 422 `CHANNEL_NOT_PERMITTED`), and an unmapped
+  client defaults to `app` only. Validated at start-up; a malformed map prevents start.
+- `LATE_SUBMISSION_THRESHOLD_DAYS` (non-negative integer, default unset). A record is late when its first
+  submission is more than this many whole days after `trip.dateEnded`, measured against the business date in
+  the business timezone. Unset means no record is ever late. The result is stored on the record at first
+  submission and is never recomputed.
+- The PRD's `createdBy` object is stored as `createdBySnapshot` because the root `createdBy` field is an
+  existing owner-id string used by the fisher contract; the submission snapshot artifact also carries it.
+- The automatic `COMPLETED` history event is attributed to a `system` actor (assumption to be confirmed).
+- `amendmentReason` is relaxed from 1–200 letters/digits/spaces to 1–500 characters without control characters.
+
 ## Security and privacy
 
 No credential, token, access key, or secret key is introduced by this step (none was added — there is no

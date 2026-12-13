@@ -101,6 +101,96 @@ function authenticationContext(userId = OWNER_USER_ID) {
 }
 
 describe('#createDraftCatchRecord', () => {
+  describe('creation metadata', () => {
+    const channelClientMap = {
+      'web-client': { permitted: ['web'], default: 'web' },
+      'multi-client': { permitted: ['web', 'helpline'], default: 'web' }
+    }
+    const callerSnapshot = {
+      clientId: 'web-client',
+      displayName: 'A Fisher',
+      roleName: null,
+      grantedRoles: [
+        { vesselId: 'other-vessel', roleId: 'skipper' },
+        { vesselId: VESSEL_ID, roleId: 'owner' }
+      ]
+    }
+
+    function create(db, overrides = {}) {
+      return createDraftCatchRecord({
+        db,
+        referenceDataClient: fakeReferenceDataClient(),
+        authenticationContext: authenticationContext(),
+        vesselId: VESSEL_ID,
+        businessTimezone: 'Europe/London',
+        channelClientMap,
+        callerSnapshot,
+        ...overrides
+      })
+    }
+
+    test('stores the creator snapshot, resolved channel and a zero history sequence', async () => {
+      const db = buildFakeDb()
+
+      await create(db)
+
+      const stored = db.collections['catch-records'].insertOne.mock.calls[0][0]
+      expect(stored.createdBy).toBe(OWNER_USER_ID)
+      expect(stored.createdBySnapshot).toEqual({
+        userId: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        vesselRole: 'Owner (Nominee)'
+      })
+      expect(stored.channel).toBe('web')
+      expect(stored.historySequence).toBe(0)
+      const history =
+        db.collections['catch-record-history'].insertOne.mock.calls[0][0]
+      expect(history.channel).toBe('web')
+      expect(history.actor).toEqual({
+        kind: 'user',
+        id: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        role: 'Owner (Nominee)'
+      })
+      expect(history.sequence).toBe(1)
+    })
+
+    test('accepts a requested channel the calling client is permitted to use', async () => {
+      const db = buildFakeDb()
+
+      await create(db, {
+        channel: 'helpline',
+        callerSnapshot: { ...callerSnapshot, clientId: 'multi-client' }
+      })
+
+      expect(
+        db.collections['catch-records'].insertOne.mock.calls[0][0].channel
+      ).toBe('helpline')
+    })
+
+    test('rejects a channel the calling client may not use with CHANNEL_NOT_PERMITTED and persists nothing', async () => {
+      const db = buildFakeDb()
+
+      await expect(create(db, { channel: 'helpline' })).rejects.toMatchObject({
+        category: 'BUSINESS_VALIDATION_FAILURE',
+        code: 'CHANNEL_NOT_PERMITTED'
+      })
+      expect(db.collections['catch-records'].insertOne).not.toHaveBeenCalled()
+    })
+
+    test('defaults an unmapped client to the app channel', async () => {
+      const db = buildFakeDb()
+
+      await create(db, {
+        callerSnapshot: { ...callerSnapshot, clientId: null }
+      })
+
+      expect(
+        db.collections['catch-records'].insertOne.mock.calls[0][0].channel
+      ).toBe('app')
+    })
+  })
+
   test('creates a DRAFT with trusted owner metadata and the generated friendly reference', async () => {
     const db = buildFakeDb()
 

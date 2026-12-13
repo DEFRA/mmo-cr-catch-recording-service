@@ -23,7 +23,15 @@ export const SERVER_OWNED_FIELDS = Object.freeze([
   'submittedAt',
   'submittedBy',
   'completedAt',
-  'completedBy'
+  'completedBy',
+  'createdBySnapshot',
+  'channel',
+  'lateSubmission',
+  'retainedCatch',
+  'receivedAt',
+  'amendment',
+  'submissions',
+  'historySequence'
 ])
 
 const SERVER_OWNED_FIELD_SET = new Set(SERVER_OWNED_FIELDS)

@@ -1,7 +1,10 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import { deriveDisplayStatus } from '#/catch-recording/domain/display-status.js'
 import { findCatchRecordByIdForOwner } from '#/catch-recording/persistence/catch-persistence.js'
-import { listCatchHistoryEventsForOwner } from '#/catch-recording/persistence/catch-history-persistence.js'
+import {
+  CATCH_HISTORY_EVENT_TYPES,
+  listCatchHistoryEventsForOwner
+} from '#/catch-recording/persistence/catch-history-persistence.js'
 
 /**
  * Step 31: the `CatchQuery` combined lifecycle-and-audit-history use case (`GET
@@ -18,6 +21,13 @@ import { listCatchHistoryEventsForOwner } from '#/catch-recording/persistence/ca
  * boundary (`catch-history-event.js`) - this module only decides *whether* to surface each field on a
  * given event item, never invents a third. */
 const OPTIONAL_METADATA_FIELDS = Object.freeze(['section', 'submissionNumber'])
+
+/** Events recorded for the staff timeline only: the fisher history never shows them, so its contract is
+ * unchanged. */
+const FISHER_HIDDEN_EVENT_TYPES = Object.freeze([
+  CATCH_HISTORY_EVENT_TYPES.COMPLETED,
+  CATCH_HISTORY_EVENT_TYPES.NOTE_ADDED
+])
 
 function catchRecordNotFoundError() {
   return new ApplicationError({
@@ -83,7 +93,8 @@ export async function getCatchRecordHistory({
   const events = await listCatchHistoryEventsForOwner(db, {
     catchRecordId,
     ownerUserId,
-    limit
+    limit,
+    excludeEventTypes: FISHER_HIDDEN_EVENT_TYPES
   })
 
   return Object.freeze({

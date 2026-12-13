@@ -15,6 +15,8 @@ import { getCatchRecordHistory } from '#/catch-recording/controller/catch-record
 import { submitCatchRecord } from '#/catch-recording/controller/submit-catch-record.js'
 import { listSubmissionArtifacts } from '#/catch-recording/controller/list-submission-artifacts.js'
 import { retrieveSubmissionArtifact } from '#/catch-recording/controller/retrieve-submission-artifact.js'
+import { getCallerSnapshot } from './caller-snapshot.js'
+import { CHANNEL_VALUES } from '#/catch-recording/domain/channel-policy.js'
 import { Capability } from '#/authorization/capabilities.js'
 import { protectedRoute } from '#/authorization/protected-route.js'
 import { startCatchRecordEdit } from '#/catch-recording/controller/start-catch-record-edit.js'
@@ -76,6 +78,12 @@ const createDraftPayloadSchema = Joi.object({
   catchRecordReference: Joi.string()
     .trim()
     .pattern(CATCH_RECORD_REFERENCE_PATTERN)
+    .optional(),
+  // Optional and untrusted: the controller validates it against the calling client registration
+  // (`CHANNEL_CLIENT_MAP`) and rejects a value that client may not use. No other body field - in
+  // particular no actor - is read.
+  channel: Joi.string()
+    .valid(...CHANNEL_VALUES)
     .optional()
 }).required()
 
@@ -86,6 +94,9 @@ async function createDraftCatchRecordHandler(request, h) {
     authenticationContext: request.auth.credentials,
     vesselId: request.payload?.vesselId,
     catchRecordReference: request.payload?.catchRecordReference,
+    channel: request.payload?.channel,
+    callerSnapshot: getCallerSnapshot(request),
+    channelClientMap: config.get('channelClientMap'),
     idempotencyKey: request.headers['idempotency-key'],
     businessTimezone: config.get('businessTimezone'),
     correlationId: getTraceId()
@@ -221,9 +232,9 @@ const submissionHeadersSchema = Joi.object({
     .optional()
 }).unknown(true)
 
-/** Amendment reason: 1-200 letters, digits or spaces (after trimming). */
-const MAX_AMENDMENT_REASON_LENGTH = 200
-const AMENDMENT_REASON_PATTERN = /^[A-Za-z0-9 ]+$/
+/** Amendment reason: 1-500 characters of plain text (after trimming) - no control or format characters. */
+const MAX_AMENDMENT_REASON_LENGTH = 500
+const AMENDMENT_REASON_PATTERN = /^[^\p{C}]+$/u
 
 const startEditPayloadSchema = Joi.object({
   amendmentReason: Joi.string()
@@ -244,6 +255,9 @@ async function submitCatchRecordHandler(request, h) {
     expectedVersion: Number(request.headers['if-match']),
     idempotencyKey: request.headers['idempotency-key'],
     maxPdfRenderedItems: config.get('catchArtifacts.maxPdfRenderedItems'),
+    businessTimezone: config.get('businessTimezone'),
+    lateSubmissionThresholdDays: config.get('lateSubmissionThresholdDays'),
+    callerSnapshot: getCallerSnapshot(request),
     correlationId: getTraceId()
   })
 
@@ -296,6 +310,7 @@ async function startCatchRecordEditHandler(request, h) {
     catchRecordId: request.params.catchRecordId,
     expectedVersion: Number(request.headers['if-match']),
     amendmentReason: request.payload.amendmentReason,
+    callerSnapshot: getCallerSnapshot(request),
     idempotencyKey: request.headers['idempotency-key']
   })
 

@@ -2,7 +2,8 @@ import { isSupportedHistoryEventType } from './catch-history-event.js'
 
 /**
  * Explicit mapping between the framework-neutral history-event contract and its MongoDB document
- * representation. Mirrors `catch-record-mapper.js`'s pattern: every field assigned by name, never a
+ * representation (`sequence`, `actor` and `channel` are optional additions - legacy events lack them and
+ * read back with a derived user actor and no sequence). Mirrors `catch-record-mapper.js`'s pattern: every field assigned by name, never a
  * spread of either side, nested structures (`metadata`) deep-cloned so neither mapping shares a mutable
  * reference with its input.
  */
@@ -14,6 +15,25 @@ const SCALAR_FIELDS = Object.freeze([
   'timestamp',
   'actorUserId'
 ])
+
+/** Optional lifecycle-history fields added for Admin UI Support; absent on legacy events. */
+function copyOptionalFields(target, source) {
+  if (Number.isInteger(source.sequence)) {
+    target.sequence = source.sequence
+  }
+  if (typeof source.channel === 'string') {
+    target.channel = source.channel
+  }
+}
+
+function cloneActor(actor) {
+  return {
+    kind: actor.kind,
+    id: actor.id,
+    displayName: actor.displayName ?? null,
+    role: actor.role ?? null
+  }
+}
 
 function cloneMetadata(metadata) {
   return metadata === undefined ? undefined : structuredClone(metadata)
@@ -32,6 +52,11 @@ export function toHistoryDocument(event) {
   for (const field of SCALAR_FIELDS) {
     document[field] = event[field]
   }
+
+  if (event.actor !== undefined) {
+    document.actor = cloneActor(event.actor)
+  }
+  copyOptionalFields(document, event)
 
   const metadata = cloneMetadata(event.metadata)
   if (metadata !== undefined) {
@@ -93,6 +118,18 @@ export function toHistoryEvent(document) {
   for (const field of SCALAR_FIELDS) {
     event[field] = document[field]
   }
+
+  // A legacy event has no structured actor: it is the owner acting as themselves
+  event.actor =
+    document.actor === undefined || document.actor === null
+      ? {
+          kind: 'user',
+          id: document.actorUserId,
+          displayName: null,
+          role: null
+        }
+      : cloneActor(document.actor)
+  copyOptionalFields(event, document)
 
   const metadata = cloneMetadata(document.metadata)
   if (metadata !== undefined) {

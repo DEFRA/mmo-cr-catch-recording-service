@@ -9,14 +9,22 @@
  * @param {{ identifiers: { registrationNumber: string|null, externalMark: string|null }, name: string,
  *   lengthOverallMetres: number }} vessel
  * @returns {Readonly<{ rssSnapshot: string|null, nameSnapshot: string, externalMarkSnapshot: string|null,
- *   lengthOverallMetresSnapshot: number }>}
+ *   lengthOverallMetresSnapshot: number, administrationSnapshot: string|null,
+ *   adminPortSnapshot: { codeSnapshot: string, nameSnapshot: string }|null }>}
  */
 export function mapVesselSnapshot(vessel) {
   return Object.freeze({
     rssSnapshot: vessel.identifiers.registrationNumber,
     nameSnapshot: vessel.name,
     externalMarkSnapshot: vessel.identifiers.externalMark,
-    lengthOverallMetresSnapshot: vessel.lengthOverallMetres
+    lengthOverallMetresSnapshot: vessel.lengthOverallMetres,
+    administrationSnapshot: vessel.administration ?? null,
+    adminPortSnapshot: vessel.adminPort
+      ? Object.freeze({
+          codeSnapshot: vessel.adminPort.code,
+          nameSnapshot: vessel.adminPort.name
+        })
+      : null
   })
 }
 

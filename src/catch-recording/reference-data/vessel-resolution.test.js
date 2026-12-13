@@ -47,7 +47,9 @@ describe('#resolveVessel', () => {
       rssSnapshot: 'RSS123456',
       nameSnapshot: 'Example Vessel',
       externalMarkSnapshot: 'PH123',
-      lengthOverallMetresSnapshot: 8.74
+      lengthOverallMetresSnapshot: 8.74,
+      administrationSnapshot: null,
+      adminPortSnapshot: null
     })
   })
 

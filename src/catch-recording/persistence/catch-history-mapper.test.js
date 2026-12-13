@@ -41,8 +41,19 @@ describe('#catch-history-mapper', () => {
         eventType: event.eventType,
         timestamp: event.timestamp,
         actorUserId: event.actorUserId,
+        actor: { kind: 'user', id: 'actor-1', displayName: null, role: null },
         metadata: event.metadata
       })
+    })
+
+    test('Should store the allocated sequence and channel when present', () => {
+      const document = toHistoryDocument({
+        ...validEvent({ channel: 'web' }),
+        sequence: 4
+      })
+
+      expect(document.sequence).toBe(4)
+      expect(document.channel).toBe('web')
     })
 
     test('Should not set _id', () => {
@@ -86,8 +97,28 @@ describe('#catch-history-mapper', () => {
         eventType: document.eventType,
         timestamp: document.timestamp,
         actorUserId: document.actorUserId,
+        actor: { kind: 'user', id: 'actor-1', displayName: null, role: null },
         metadata: document.metadata
       })
+    })
+
+    test('Should read back the stored actor, channel and sequence', () => {
+      const event = toHistoryEvent(
+        validDocument({
+          actor: { kind: 'staff', id: 'actor-1', displayName: 'A', role: 'R' },
+          channel: 'helpline',
+          sequence: 7
+        })
+      )
+
+      expect(event.actor).toEqual({
+        kind: 'staff',
+        id: 'actor-1',
+        displayName: 'A',
+        role: 'R'
+      })
+      expect(event.channel).toBe('helpline')
+      expect(event.sequence).toBe(7)
     })
 
     test('Should convert an ObjectId-like _id to its hex string', () => {

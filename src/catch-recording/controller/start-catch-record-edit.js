@@ -1,6 +1,10 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import { canStartEdit } from '#/catch-recording/domain/lifecycle-transitions.js'
 import {
+  buildAmendment,
+  buildCallerActor
+} from '#/catch-recording/domain/record-metadata.js'
+import {
   findCatchRecordByIdForOwner,
   applyEditStart
 } from '#/catch-recording/persistence/catch-persistence.js'
@@ -94,7 +98,8 @@ async function startIdempotencyClaim({
  * @param {{ userId: string }} input.authenticationContext
  * @param {string} input.catchRecordId
  * @param {number} input.expectedVersion
- * @param {string} input.amendmentReason validated at the route boundary (trimmed, 1-200 alphanumeric/space)
+ * @param {string} input.amendmentReason validated at the route boundary (trimmed, 1-500 plain text)
+ * @param {object} [input.callerSnapshot] trusted caller facts for the amendment attribution snapshot
  * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
  * @returns {Promise<object>} The approved standard save response (Step 22), reflecting `DRAFT` with
  *   `hasUnsubmittedChanges = true`.
@@ -105,6 +110,7 @@ export async function startCatchRecordEdit({
   catchRecordId,
   expectedVersion,
   amendmentReason,
+  callerSnapshot,
   idempotencyKey
 }) {
   const ownerUserId = authenticationContext?.userId
@@ -145,12 +151,22 @@ export async function startCatchRecordEdit({
   }
 
   const now = trustedNowIso()
+  const actor = buildCallerActor({
+    authenticationContext,
+    callerSnapshot,
+    vesselId: catchRecord.vessel?.id
+  })
 
   const updated = await applyEditStart(db, {
     id: catchRecordId,
     ownerUserId,
     expectedVersion,
     amendmentReason,
+    amendment: buildAmendment({
+      reason: amendmentReason,
+      amendedBy: actor,
+      amendedAt: now
+    }),
     updatedAt: now,
     updatedBy: ownerUserId
   })
@@ -164,7 +180,13 @@ export async function startCatchRecordEdit({
     ownerUserId,
     eventType: CATCH_HISTORY_EVENT_TYPES.EDIT_STARTED,
     timestamp: now,
-    actorUserId: ownerUserId
+    actorUserId: ownerUserId,
+    actor,
+    // The amendment that will become submission `numberOfSubmissions + 1`
+    metadata: {
+      amendmentNumber: catchRecord.numberOfSubmissions,
+      reason: amendmentReason
+    }
   })
 
   const response = buildStandardSaveResponse(updated)

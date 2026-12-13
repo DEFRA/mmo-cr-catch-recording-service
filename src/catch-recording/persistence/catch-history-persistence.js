@@ -1,3 +1,4 @@
+import { getCatchRecordCollection } from './catch-record-collection.js'
 import { getCatchHistoryCollection } from './catch-history-collection.js'
 import { toHistoryDocument, toHistoryEvent } from './catch-history-mapper.js'
 import { validateHistoryEventInput } from './catch-history-event.js'
@@ -41,6 +42,28 @@ function mapStoredDocument(document) {
 }
 
 /**
+ * Atomically allocates the next lifecycle-history sequence number for a record: a single `$inc` of
+ * `historySequence` on the catch record, which deliberately does not touch `version` (so it can never
+ * cause an optimistic-concurrency conflict). Numbers are strictly increasing per record; a failed insert
+ * after allocation leaves a gap, never a duplicate. Returns `undefined` when the record does not exist.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {string} catchRecordId
+ * @returns {Promise<number|undefined>}
+ */
+async function allocateHistorySequence(db, catchRecordId) {
+  const record = await getCatchRecordCollection(db).findOneAndUpdate(
+    { _id: catchRecordId },
+    { $inc: { historySequence: 1 } },
+    { returnDocument: 'after', projection: { historySequence: 1 } }
+  )
+
+  return Number.isInteger(record?.historySequence)
+    ? record.historySequence
+    : undefined
+}
+
+/**
  * Appends exactly one Catch Record history event. Insert-only — never updates, replaces, or deletes an
  * existing event. Accepts an input already supplied by a later trusted application operation (the
  * business decision to emit the event, and the trusted timestamp/actor it carries, are not made here).
@@ -53,6 +76,8 @@ function mapStoredDocument(document) {
  *   eventType: string,
  *   timestamp: string,
  *   actorUserId: string,
+ *   actor?: object,
+ *   channel?: string,
  *   metadata?: object
  * }} input
  * @returns {Promise<object>} An independent framework-neutral copy of the appended event, including its
@@ -61,10 +86,15 @@ function mapStoredDocument(document) {
 export async function appendCatchHistoryEvent(db, input) {
   const event = validateHistoryEventInput(input)
   const collection = getCatchHistoryCollection(db)
-  const document = toHistoryDocument(event)
 
   let insertedId
+  let document
   try {
+    const sequence = await allocateHistorySequence(db, event.catchRecordId)
+    document = toHistoryDocument({
+      ...event,
+      ...(sequence === undefined ? {} : { sequence })
+    })
     const result = await collection.insertOne(document)
     insertedId = result.insertedId
   } catch (error) {
@@ -85,12 +115,14 @@ export async function appendCatchHistoryEvent(db, input) {
  * insertion-order proxy for events sharing an identical timestamp).
  *
  * @param {import('mongodb').Db} db
- * @param {{ catchRecordId: string, ownerUserId: string, limit: number }} params
+ * @param {{ catchRecordId: string, ownerUserId: string, limit: number,
+ *   excludeEventTypes?: ReadonlyArray<string> }} params `excludeEventTypes` filters out event types the
+ *   caller must not see (the fisher view hides system and staff-only events)
  * @returns {Promise<Array<object>>} Independent framework-neutral history events.
  */
 export async function listCatchHistoryEventsForOwner(
   db,
-  { catchRecordId, ownerUserId, limit }
+  { catchRecordId, ownerUserId, limit, excludeEventTypes = [] }
 ) {
   assertPlainString(catchRecordId, 'catchRecordId')
   assertPlainString(ownerUserId, 'ownerUserId')
@@ -101,7 +133,13 @@ export async function listCatchHistoryEventsForOwner(
   let documents
   try {
     documents = await collection
-      .find({ catchRecordId, ownerUserId })
+      .find({
+        catchRecordId,
+        ownerUserId,
+        ...(excludeEventTypes.length > 0
+          ? { eventType: { $nin: [...excludeEventTypes] } }
+          : {})
+      })
       .sort({ timestamp: 1, _id: 1 })
       .limit(limit)
       .toArray()

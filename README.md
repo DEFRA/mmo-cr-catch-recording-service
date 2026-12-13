@@ -145,6 +145,14 @@ is chosen by exact `iss` match and determines the caller kind (`user` or `staff`
 `/v1/admin` routes. See [`docs/entra-authentication.md`](./docs/entra-authentication.md) and
 [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Admin UI Support metadata
+
+Records carry server-owned admin metadata (creator snapshot, channel, late-submission flag, receipt time,
+retained-catch flag, amendment and submission history) and history events carry an actor, channel and
+sequence. None of it appears in the fisher API. `CHANNEL_CLIENT_MAP` (client registration to permitted channels)
+and `LATE_SUBMISSION_THRESHOLD_DAYS` (unset means never late) configure it; see
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

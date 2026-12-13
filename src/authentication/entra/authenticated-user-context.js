@@ -5,6 +5,10 @@ import { CallerKind } from './entra-tenants.js'
 // the claim is configurable), so only a bounded, URL-path-safe character set is enforced; no case folding.
 const MAXIMUM_USER_ID_LENGTH = 128
 const USER_ID_FORMAT = /^[A-Za-z0-9._~-]+$/
+const MAXIMUM_CLIENT_ID_LENGTH = 128
+const CLIENT_ID_FORMAT = /^[A-Za-z0-9._~-]+$/
+// v2 tokens carry the client registration in `azp`, v1 tokens in `appid`
+const CLIENT_ID_CLAIMS = Object.freeze(['azp', 'appid'])
 
 export const UserContextFailure = Object.freeze({
   USER_ID_CLAIM_NOT_CONFIGURED: 'USER_ID_CLAIM_NOT_CONFIGURED',
@@ -30,10 +34,32 @@ function readOwnClaim(claims, name) {
 }
 
 /**
+ * The calling client registration id from the validated claims (`azp`, else `appid`): a bounded,
+ * URL-path-safe string, or `null` when absent or malformed. It is advisory metadata (used to validate the
+ * record channel) and never causes authentication to fail.
+ */
+function readClientId(claims) {
+  for (const name of CLIENT_ID_CLAIMS) {
+    const value = readOwnClaim(claims, name)
+    if (
+      typeof value === 'string' &&
+      value.length > 0 &&
+      value.length <= MAXIMUM_CLIENT_ID_LENGTH &&
+      CLIENT_ID_FORMAT.test(value)
+    ) {
+      return value
+    }
+  }
+
+  return null
+}
+
+/**
  * Builds the minimal immutable authenticated-user context from the claims of a fully validated token.
  * Uses exactly the configured identity claim - there is no fallback claim - and fails for a missing,
- * null, non-string, multi-valued, empty, whitespace, over-long or malformed value. Nothing else from the
- * token (claims, roles, scopes, token) is copied.
+ * null, non-string, multi-valued, empty, whitespace, over-long or malformed value. Apart from the bounded
+ * client registration id (`clientId`), nothing else from the token (claims, roles, scopes, token) is
+ * copied.
  *
  * `kind` is the kind of the trusted tenant that validated the token (`user` by default); it is never read
  * from the claims.
@@ -41,7 +67,7 @@ function readOwnClaim(claims, name) {
  * @param {Readonly<Record<string, unknown>>} validatedClaims claims returned by a successful validation
  * @param {string | null} userIdClaim the configured `entra.userIdClaim`
  * @param {'user' | 'staff'} [kind] the validating tenant's kind
- * @returns {{ ok: true, user: Readonly<{ userId: string, kind: 'user' | 'staff' }> } | { ok: false, reason: string }}
+ * @returns {{ ok: true, user: Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null }> } | { ok: false, reason: string }}
  */
 export function createAuthenticatedUserContext(
   validatedClaims,
@@ -68,7 +94,11 @@ export function createAuthenticatedUserContext(
     return failure(UserContextFailure.INVALID_USER_ID_FORMAT)
   }
 
-  const user = Object.freeze({ userId: value, kind })
+  const user = Object.freeze({
+    userId: value,
+    kind,
+    clientId: readClientId(validatedClaims)
+  })
   trustedContexts.add(user)
 
   return { ok: true, user }
@@ -90,7 +120,7 @@ export function isAuthenticatedUserContext(value) {
  * Never reads a body, query, route parameter, header or cookie.
  *
  * @param {import('@hapi/hapi').Request} request
- * @returns {Readonly<{ userId: string, kind: 'user' | 'staff' }> | null}
+ * @returns {Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null }> | null}
  */
 export function getAuthenticatedUser(request) {
   const { auth } = request

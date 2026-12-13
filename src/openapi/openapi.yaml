@@ -149,7 +149,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
+        "422":
+          description: >-
+            The request was well-formed but failed a business validation rule, including
+            `CHANNEL_NOT_PERMITTED` when the requested channel is not allowed for the calling client.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "502": { $ref: "#/components/responses/BadGatewayError" }
         "503": { $ref: "#/components/responses/ServiceUnavailableError" }
         "504": { $ref: "#/components/responses/GatewayTimeoutError" }
@@ -971,8 +977,7 @@ components:
         amendmentReason:
           type: string
           minLength: 1
-          maxLength: 200
-          pattern: "^[A-Za-z0-9 ]+$"
+          maxLength: 500
           description: >-
             Server-owned. The reason supplied to the most recent edit-start. Absent until the record
             is first amended.
@@ -1218,6 +1223,14 @@ components:
             generator produces (`GBR-{RSS}-{DDMMYY}-{HHMMSS}`) and be unique; auto-generated when
             omitted.
           pattern: "^GBR-[A-Z0-9]+-\\d{6}-\\d{6}$"
+        channel:
+          type: string
+          enum: [app, web, helpline, automated]
+          description: >-
+            Optional channel the record is created through. Validated against the calling client
+            registration (`CHANNEL_CLIENT_MAP`) and defaulted to that client's configured channel;
+            a value the client may not use is rejected with `422 CHANNEL_NOT_PERMITTED`. No actor
+            or other metadata is read from the request.
 
     SectionPatchPayload:
       type: object
@@ -1288,11 +1301,11 @@ components:
         amendmentReason:
           type: string
           minLength: 1
-          maxLength: 200
-          pattern: "^[A-Za-z0-9 ]+$"
+          maxLength: 500
           description: >-
-            Why the submitted Catch Record is being amended. Letters, digits and spaces only; trimmed
-            before validation. Stored at the Catch Record root.
+            Why the submitted Catch Record is being amended. 1-500 characters of plain text (no
+            control characters); trimmed before validation. Stored at the Catch Record root and in
+            the amendment attribution for the resulting submission.
 
     FavouriteGearPayload:
       type: object

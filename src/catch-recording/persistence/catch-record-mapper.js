@@ -37,6 +37,30 @@ const SCALAR_FIELDS = Object.freeze([
 /** Optional root field: absent on records that have never been amended. */
 const AMENDMENT_REASON_FIELD = 'amendmentReason'
 
+/**
+ * Optional Admin UI Support root fields (additive; absent on records written before they existed, and
+ * never defaulted here). A stored `null` (for example `amendment` on a never-amended submitted record) is
+ * preserved; only `undefined` is skipped.
+ */
+const OPTIONAL_METADATA_FIELDS = Object.freeze([
+  'createdBySnapshot',
+  'channel',
+  'lateSubmission',
+  'retainedCatch',
+  'receivedAt',
+  'amendment',
+  'submissions',
+  'historySequence'
+])
+
+function copyOptionalMetadata(target, source) {
+  for (const field of OPTIONAL_METADATA_FIELDS) {
+    if (source[field] !== undefined) {
+      target[field] = cloneNested(source[field])
+    }
+  }
+}
+
 function cloneNested(value) {
   return structuredClone(value)
 }
@@ -71,6 +95,8 @@ export function toPersistenceDocument(catchRecord) {
   if (typeof catchRecord[AMENDMENT_REASON_FIELD] === 'string') {
     document[AMENDMENT_REASON_FIELD] = catchRecord[AMENDMENT_REASON_FIELD]
   }
+
+  copyOptionalMetadata(document, catchRecord)
 
   return document
 }
@@ -137,6 +163,8 @@ export function toCanonicalRecord(document) {
   if (typeof document[AMENDMENT_REASON_FIELD] === 'string') {
     catchRecord[AMENDMENT_REASON_FIELD] = document[AMENDMENT_REASON_FIELD]
   }
+
+  copyOptionalMetadata(catchRecord, document)
 
   return catchRecord
 }

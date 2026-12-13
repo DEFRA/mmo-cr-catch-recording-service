@@ -24,8 +24,25 @@ function buildFakeCollection(overrides = {}) {
   }
 }
 
-function buildFakeDb(collection) {
-  return { collection: vi.fn().mockReturnValue(collection) }
+function buildFakeRecordCollection(sequence = 1) {
+  return {
+    findOneAndUpdate: vi
+      .fn()
+      .mockResolvedValue(
+        sequence === null ? null : { historySequence: sequence }
+      )
+  }
+}
+
+function buildFakeDb(
+  collection,
+  recordCollection = buildFakeRecordCollection()
+) {
+  const collections = {
+    'catch-record-history': collection,
+    'catch-records': recordCollection
+  }
+  return { collection: vi.fn((name) => collections[name]) }
 }
 
 function findChain(documents) {
@@ -44,17 +61,56 @@ describe('#catch-history-persistence', () => {
 
       const result = await appendCatchHistoryEvent(db, input)
 
-      expect(db.collection).toHaveBeenCalledExactlyOnceWith(
-        'catch-record-history'
-      )
+      expect(db.collection).toHaveBeenCalledWith('catch-record-history')
       expect(collection.insertOne).toHaveBeenCalledExactlyOnceWith({
         catchRecordId: input.catchRecordId,
         ownerUserId: input.ownerUserId,
         eventType: input.eventType,
         timestamp: input.timestamp,
-        actorUserId: input.actorUserId
+        actorUserId: input.actorUserId,
+        actor: {
+          kind: 'user',
+          id: input.actorUserId,
+          displayName: null,
+          role: null
+        },
+        sequence: 1
       })
-      expect(result).toEqual({ id: 'generated-id', ...input })
+      expect(result).toEqual({
+        id: 'generated-id',
+        ...input,
+        actor: {
+          kind: 'user',
+          id: input.actorUserId,
+          displayName: null,
+          role: null
+        },
+        sequence: 1
+      })
+    })
+
+    test('Should allocate the sequence with a single $inc that never touches version', async () => {
+      const collection = buildFakeCollection()
+      const recordCollection = buildFakeRecordCollection(5)
+      const db = buildFakeDb(collection, recordCollection)
+
+      const result = await appendCatchHistoryEvent(db, validInput())
+
+      expect(recordCollection.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
+        { _id: 'catch-record-1' },
+        { $inc: { historySequence: 1 } },
+        { returnDocument: 'after', projection: { historySequence: 1 } }
+      )
+      expect(result.sequence).toBe(5)
+    })
+
+    test('Should still append an event with no sequence when the record no longer exists', async () => {
+      const collection = buildFakeCollection()
+      const db = buildFakeDb(collection, buildFakeRecordCollection(null))
+
+      const result = await appendCatchHistoryEvent(db, validInput())
+
+      expect(result).not.toHaveProperty('sequence')
     })
 
     test('Should not call any update, replace, or delete method', async () => {
@@ -178,9 +234,34 @@ describe('#catch-history-persistence', () => {
           ownerUserId: 'owner-1',
           eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_CREATED,
           timestamp: '2026-01-01T00:00:00Z',
-          actorUserId: 'actor-1'
+          actorUserId: 'actor-1',
+          actor: {
+            kind: 'user',
+            id: 'actor-1',
+            displayName: null,
+            role: null
+          }
         }
       ])
+    })
+
+    test('Should exclude the supplied event types in the query filter', async () => {
+      const chain = findChain([])
+      const collection = buildFakeCollection({ find: chain.find })
+      const db = buildFakeDb(collection)
+
+      await listCatchHistoryEventsForOwner(db, {
+        catchRecordId: 'catch-record-1',
+        ownerUserId: 'owner-1',
+        limit: 10,
+        excludeEventTypes: ['COMPLETED', 'NOTE_ADDED']
+      })
+
+      expect(chain.find).toHaveBeenCalledExactlyOnceWith({
+        catchRecordId: 'catch-record-1',
+        ownerUserId: 'owner-1',
+        eventType: { $nin: ['COMPLETED', 'NOTE_ADDED'] }
+      })
     })
 
     test('Should reject a limit exceeding MAX_HISTORY_LIST_LIMIT before calling the driver', async () => {

@@ -67,6 +67,47 @@ describe('retrieveCatchRecord', () => {
     expect(result.submissionEligible).toBe(true)
   })
 
+  test('never exposes the admin-only metadata in the fisher response', async () => {
+    const db = buildFakeDb([
+      toDocument({
+        ...submittedExample,
+        createdBySnapshot: { userId: OWNER_USER_ID },
+        channel: 'web',
+        lateSubmission: false,
+        retainedCatch: true,
+        receivedAt: '2026-10-05T10:00:00.000Z',
+        amendment: null,
+        submissions: [{ number: 1 }],
+        historySequence: 4,
+        vessel: {
+          ...submittedExample.vessel,
+          administrationSnapshot: 'England',
+          adminPortSnapshot: null
+        }
+      })
+    ])
+
+    const result = await retrieveCatchRecord({
+      db,
+      authenticationContext: { userId: OWNER_USER_ID, scopes: [] },
+      catchRecordId: submittedExample.id
+    })
+
+    for (const field of [
+      'createdBySnapshot',
+      'channel',
+      'lateSubmission',
+      'retainedCatch',
+      'receivedAt',
+      'amendment',
+      'submissions',
+      'historySequence'
+    ]) {
+      expect(result).not.toHaveProperty(field)
+    }
+    expect(result.vessel).toEqual(submittedExample.vessel)
+  })
+
   test('derives Amended display status and resubmission eligibility for an amended draft', async () => {
     const db = buildFakeDb([toDocument(amendedDraftExample)])
 

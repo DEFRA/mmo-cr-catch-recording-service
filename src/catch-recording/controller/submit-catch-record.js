@@ -29,6 +29,15 @@ import {
   ARTIFACT_TYPES
 } from '#/catch-recording/artifact/catch-artifact.js'
 import { generateSubmissionReceiptPdf } from '#/catch-recording/pdf/pdf-generator.js'
+import {
+  buildCallerActor,
+  ACTOR_KINDS,
+  buildActor
+} from '#/catch-recording/domain/record-metadata.js'
+import {
+  buildSnapshotMetadata,
+  buildCommitMetadata
+} from './submission-metadata.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 
 /**
@@ -48,6 +57,7 @@ import { buildStandardSaveResponse } from './standard-save-response.js'
 
 const ALLOWED_IDEMPOTENCY_FIELDS = Object.freeze(['expectedVersion'])
 const ALLOWED_IDEMPOTENCY_RESULT_FIELDS = Object.freeze(['id'])
+const SYSTEM_ACTOR_ID = 'system'
 
 function trustedNowIso() {
   return new Date().toISOString()
@@ -137,17 +147,29 @@ function buildSubmissionResponse(catchRecord) {
  * business evidence). Never mutates `catchRecord`.
  *
  * @param {object} catchRecord the authoritative persisted record (pre-commit)
- * @param {{ submissionNumber: number, submittedAt: string, submittedBy: string }} facts
+ * @param {{ submissionNumber: number, submittedAt: string, submittedBy: string,
+ *   snapshotMetadata: object }} facts `snapshotMetadata` is the additive Admin UI Support metadata
+ *   (`channel`, `lateSubmission`, `receivedAt`, `amendment`); old artifacts are never rewritten
  * @returns {object}
  */
 function buildImmutableSnapshot(
   catchRecord,
-  { submissionNumber, submittedAt, submittedBy }
+  { submissionNumber, submittedAt, submittedBy, snapshotMetadata }
 ) {
-  const { artifacts, version, ...businessFields } = catchRecord
+  // `historySequence`, `submissions` and `retainedCatch` are mutable root bookkeeping, not evidence of
+  // this submission
+  const {
+    artifacts,
+    version,
+    historySequence,
+    submissions,
+    retainedCatch,
+    ...businessFields
+  } = catchRecord
 
   return {
     ...businessFields,
+    ...snapshotMetadata,
     status: 'SUBMITTED',
     numberOfSubmissions: submissionNumber,
     hasUnsubmittedChanges: false,
@@ -174,7 +196,8 @@ async function resolveSubmissionSnapshot({
   catchRecord,
   catchRecordId,
   submissionNumber,
-  ownerUserId
+  ownerUserId,
+  metadataRules
 }) {
   try {
     const existingJson = await retrieveCommittedArtifact(catchArtifactStore, {
@@ -191,10 +214,17 @@ async function resolveSubmissionSnapshot({
     }
   }
 
+  const submittedAt = trustedNowIso()
+
   return buildImmutableSnapshot(catchRecord, {
     submissionNumber,
-    submittedAt: trustedNowIso(),
-    submittedBy: ownerUserId
+    submittedAt,
+    submittedBy: ownerUserId,
+    snapshotMetadata: buildSnapshotMetadata({
+      catchRecord,
+      submittedAt,
+      ...metadataRules
+    })
   })
 }
 
@@ -256,14 +286,16 @@ async function buildAndStoreSubmissionArtifacts({
   catchRecordId,
   submissionNumber,
   ownerUserId,
-  maxPdfRenderedItems
+  maxPdfRenderedItems,
+  metadataRules
 }) {
   const snapshot = await resolveSubmissionSnapshot({
     catchArtifactStore,
     catchRecord,
     catchRecordId,
     submissionNumber,
-    ownerUserId
+    ownerUserId,
+    metadataRules
   })
 
   const jsonBody = Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8')
@@ -312,6 +344,26 @@ async function assertSubmissionEligible({
 }
 
 /**
+ * The system-generated `COMPLETED` event recorded once the first submission's artifacts are committed
+ * ("trip received"). Its actor is the system, so it is hidden from the fisher history; resubmissions do
+ * not emit it.
+ */
+async function appendTripReceivedEvent(
+  db,
+  { catchRecordId, ownerUserId, timestamp, submissionNumber }
+) {
+  await appendCatchHistoryEvent(db, {
+    catchRecordId,
+    ownerUserId,
+    eventType: CATCH_HISTORY_EVENT_TYPES.COMPLETED,
+    timestamp,
+    actorUserId: SYSTEM_ACTOR_ID,
+    actor: buildActor({ kind: ACTOR_KINDS.SYSTEM, id: SYSTEM_ACTOR_ID }),
+    metadata: { submissionNumber }
+  })
+}
+
+/**
  * Commits the atomic submission update and appends the matching history event. Extracted from the main
  * orchestration function to keep its own length within the approved bound.
  *
@@ -327,8 +379,16 @@ async function commitSubmission({
   submissionNumber,
   snapshot,
   artifactMetadata,
-  isResubmission
+  isResubmission,
+  actor
 }) {
+  const commitMetadata = buildCommitMetadata({
+    catchRecord,
+    snapshot,
+    isResubmission,
+    actor
+  })
+
   const updated = await applySubmission(db, {
     id: catchRecordId,
     ownerUserId,
@@ -338,7 +398,8 @@ async function commitSubmission({
     submittedAt: snapshot.submittedAt,
     submittedBy: snapshot.submittedBy,
     updatedAt: snapshot.submittedAt,
-    updatedBy: snapshot.submittedBy
+    updatedBy: snapshot.submittedBy,
+    ...commitMetadata
   })
 
   if (!updated) {
@@ -353,8 +414,19 @@ async function commitSubmission({
       : CATCH_HISTORY_EVENT_TYPES.SUBMITTED,
     timestamp: snapshot.submittedAt,
     actorUserId: ownerUserId,
+    actor,
+    channel: commitMetadata.submissionEntry.channel ?? undefined,
     metadata: { submissionNumber }
   })
+
+  if (!isResubmission) {
+    await appendTripReceivedEvent(db, {
+      catchRecordId,
+      ownerUserId,
+      timestamp: snapshot.submittedAt,
+      submissionNumber
+    })
+  }
 
   return updated
 }
@@ -447,6 +519,9 @@ async function finaliseSubmission({
  * @param {number} input.expectedVersion
  * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
  * @param {number} [input.maxPdfRenderedItems]
+ * @param {string} [input.businessTimezone] approved business timezone for the late-submission date
+ * @param {number|null} [input.lateSubmissionThresholdDays] configured late threshold; unset = never late
+ * @param {object} [input.callerSnapshot] trusted caller facts for the submitting-actor snapshot
  * @param {string} [input.correlationId]
  * @returns {Promise<object>} The approved submission response.
  */
@@ -459,6 +534,9 @@ export async function submitCatchRecord({
   expectedVersion,
   idempotencyKey,
   maxPdfRenderedItems,
+  businessTimezone = 'Europe/London',
+  lateSubmissionThresholdDays = null,
+  callerSnapshot,
   correlationId
 }) {
   const ownerUserId = authenticationContext?.userId
@@ -495,7 +573,12 @@ export async function submitCatchRecord({
       catchRecordId,
       submissionNumber,
       ownerUserId,
-      maxPdfRenderedItems
+      maxPdfRenderedItems,
+      metadataRules: {
+        isResubmission,
+        businessTimezone,
+        lateSubmissionThresholdDays
+      }
     }
   )
 
@@ -508,7 +591,12 @@ export async function submitCatchRecord({
     submissionNumber,
     snapshot,
     artifactMetadata,
-    isResubmission
+    isResubmission,
+    actor: buildCallerActor({
+      authenticationContext,
+      callerSnapshot,
+      vesselId: catchRecord.vessel?.id
+    })
   })
 
   return finaliseSubmission({

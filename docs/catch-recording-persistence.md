@@ -145,6 +145,12 @@ SUBMITTED, version }`.
 | `{ catchRecordReference: 1 }`, unique       | Enforces the unique friendly reference; backs `findCatchRecordByReference`'s exact-match query.                                                                     |
 | `{ ownerUserId: 1, createdAt: -1, _id: 1 }` | Backs `listCatchRecordsByOwner`'s exact filter + sort + tie-breaker shape, avoiding an in-memory sort.                                                              |
 
+Admin UI Support (additive) adds five indexes that all end in `trip.dateEnded` (descending) so the staff
+list needs no in-memory sort: `{ numberOfSubmissions, trip.dateEnded, _id }`,
+`{ lateSubmission, numberOfSubmissions, trip.dateEnded }`, `{ vessel.id, trip.dateEnded }`,
+`{ createdBySnapshot.userId, trip.dateEnded }` and `{ channel, trip.dateEnded }`. Text-search indexes arrive with
+the search feature. Existing indexes are unchanged and legacy records without the new fields stay valid.
+
 No text, wildcard, TTL, history, idempotency, submission-operation, migration, or cache-related index
 exists, and no index backs a query shape Step 09 does not implement. Step 11's expected-version predicate
 adds `version` as a third equality term on an already-`_id`-scoped point lookup — it does not change the
@@ -541,7 +547,12 @@ events sharing an identical trusted `timestamp`.
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }` | Backs `listCatchHistoryEventsForOwner`'s exact filter (`catchRecordId` + `ownerUserId` equality) followed by its sort (`timestamp` then `_id`). No other query exists against this collection. |
 
-No unique index is created — no caller-supplied unique business identifier exists on a history event.
+Admin UI Support (additive) adds `{ catchRecordId: 1, sequence: 1 }` (unique, partial on `sequence` existing, so
+legacy events without a sequence are unaffected) and `{ catchRecordId: 1, timestamp: 1, _id: 1 }` for the
+record-only admin timeline. The sequence is allocated by `$inc` on the record's `historySequence`, so gaps are
+possible but duplicates are not; an event for a deleted (abandoned) record carries no sequence.
+
+No other unique index is created — no caller-supplied unique business identifier exists on a history event.
 
 ### Error translation (history)
 

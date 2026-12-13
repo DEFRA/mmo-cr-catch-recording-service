@@ -2,6 +2,7 @@ import convict from 'convict'
 import convictFormatWithValidator from 'convict-format-with-validator'
 
 import { convictValidateMongoUri } from '#/common/helpers/convict/validate-mongo-uri.js'
+import { validateAdminMetadataConfig } from '#/common/helpers/convict/validate-admin-metadata-config.js'
 import { validateEntraAuthorizationConfig } from '#/common/helpers/convict/validate-entra-authorization-config.js'
 
 convict.addFormat(convictValidateMongoUri)
@@ -141,6 +142,19 @@ export const config = convict({
     format: String,
     default: 'Europe/London',
     env: 'BUSINESS_TIMEZONE'
+  },
+  channelClientMap: {
+    doc: 'JSON object mapping an Entra client registration id (the `azp`/`appid` claim of the validated token) to `{ "permitted": ["web"|"app"|"helpline"|"automated", ...], "default": "<one of permitted>" }`. A client that is not mapped may only create `app` records. Must be non-empty when ADMIN_ROUTES_ENABLED is true.',
+    format: Object,
+    default: {},
+    env: 'CHANNEL_CLIENT_MAP'
+  },
+  lateSubmissionThresholdDays: {
+    doc: 'Whole days after the trip end date (Europe/London calendar date of the first submission) beyond which a first submission is flagged late. No default: while unset no record is ever late.',
+    format: 'nat',
+    default: null,
+    nullable: true,
+    env: 'LATE_SUBMISSION_THRESHOLD_DAYS'
   },
   adminRoutes: {
     enabled: {
@@ -399,3 +413,4 @@ export const isLocalRuntime =
   config.get('cdpEnvironment') === 'local' && !isProduction
 
 validateEntraAuthorizationConfig(config.get(), { isLocalRuntime })
+validateAdminMetadataConfig(config.get())

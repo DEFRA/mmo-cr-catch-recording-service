@@ -132,6 +132,46 @@ describe('#startCatchRecordEdit', () => {
     expect(historyInsert.eventType).toBe('EDIT_STARTED')
   })
 
+  test('Should atomically store the amendment attribution and record it in the history event', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, submittedExample)
+
+    await startCatchRecordEdit({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
+      expectedVersion: submittedExample.version,
+      callerSnapshot: {
+        displayName: 'A Fisher',
+        grantedRoles: [
+          { vesselId: submittedExample.vessel.id, roleId: 'owner' }
+        ]
+      }
+    })
+
+    const { $set } =
+      db.collections['catch-records'].findOneAndUpdate.mock.calls[0][1]
+    expect($set.amendmentReason).toBe(AMENDMENT_REASON)
+    expect($set.amendment).toEqual({
+      reason: AMENDMENT_REASON,
+      amendedBy: {
+        kind: 'user',
+        id: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        role: 'Owner (Nominee)'
+      },
+      amendedAt: expect.any(String)
+    })
+    const historyInsert =
+      db.collections['catch-record-history'].insertOne.mock.calls[0][0]
+    expect(historyInsert.metadata).toEqual({
+      amendmentNumber: submittedExample.numberOfSubmissions,
+      reason: AMENDMENT_REASON
+    })
+    expect(historyInsert.actor.role).toBe('Owner (Nominee)')
+  })
+
   test('Should also accept an eligible COMPLETE record', async () => {
     const db = buildFakeDb()
     seedCatchRecord(db, completeExample)

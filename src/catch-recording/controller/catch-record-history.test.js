@@ -59,7 +59,11 @@ function buildFakeDb({ record, historyDocuments = [] }) {
   const historyCollection = {
     find: vi.fn((filter) => {
       const matches = historyDocuments.filter((document) =>
-        Object.entries(filter).every(([key, value]) => document[key] === value)
+        Object.entries(filter).every(([key, value]) =>
+          value?.$nin
+            ? !value.$nin.includes(document[key])
+            : document[key] === value
+        )
       )
       return {
         sort: () => ({
@@ -129,6 +133,30 @@ describe('#getCatchRecordHistory', () => {
       actor: OWNER_USER_ID,
       section: 'trip'
     })
+  })
+
+  test('hides system and staff-only events from the fisher history', async () => {
+    const db = buildFakeDb({
+      record: catchRecordDocument({ numberOfSubmissions: 1 }),
+      historyDocuments: [
+        historyDocument({ _id: 'event-1', eventType: 'SUBMITTED' }),
+        historyDocument({
+          _id: 'event-2',
+          eventType: 'COMPLETED',
+          actorUserId: 'system'
+        }),
+        historyDocument({ _id: 'event-3', eventType: 'NOTE_ADDED' })
+      ]
+    })
+
+    const result = await getCatchRecordHistory({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: RECORD_ID,
+      limit: 20
+    })
+
+    expect(result.events.map((event) => event.eventType)).toEqual(['SUBMITTED'])
   })
 
   test('includes submissionNumber only when the event carries it', async () => {

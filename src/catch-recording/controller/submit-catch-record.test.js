@@ -186,6 +186,165 @@ function authenticationContext(userId = OWNER_USER_ID) {
   return Object.freeze({ userId, scopes: Object.freeze([]) })
 }
 
+describe('#submitCatchRecord admin metadata', () => {
+  const callerSnapshot = {
+    displayName: 'A Fisher',
+    roleName: null,
+    grantedRoles: [{ vesselId: newDraftExample.vessel.id, roleId: 'skipper' }]
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function submitAt(isoNow, fixture, overrides = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(isoNow))
+    const db = buildFakeDb()
+    seedCatchRecord(db, fixture)
+    const catchArtifactStore = buildFakeCatchArtifactStore()
+
+    await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore,
+      authenticationContext: authenticationContext(),
+      catchRecordId: fixture.id,
+      expectedVersion: fixture.version,
+      businessTimezone: 'Europe/London',
+      lateSubmissionThresholdDays: 2,
+      callerSnapshot,
+      ...overrides
+    })
+
+    const update = db.collections['catch-records'].findOneAndUpdate.mock.calls
+      .map(([, change]) => change)
+      .find((change) => change.$push?.submissions)
+    const snapshotObject = [...catchArtifactStore.objects.values()].find(
+      (object) => object.contentType !== 'application/pdf'
+    )
+
+    return {
+      db,
+      update,
+      snapshot: JSON.parse(snapshotObject.body.toString('utf8'))
+    }
+  }
+
+  const tripEnd = newDraftExample.trip.dateEnded
+
+  test('Should record first-submission metadata atomically and in the snapshot', async () => {
+    const { update, snapshot } = await submitAt(
+      `${tripEnd}T10:00:00Z`,
+      newDraftExample
+    )
+
+    expect(update.$set.lateSubmission).toBe(false)
+    expect(update.$set.receivedAt).toBe(`${tripEnd}T10:00:00.000Z`)
+    expect(update.$set.retainedCatch).toBe(true)
+    expect(update.$push.submissions).toMatchObject({
+      number: 1,
+      amendment: null,
+      lateSubmission: false,
+      actor: {
+        kind: 'user',
+        id: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        role: 'Skipper (Master)'
+      }
+    })
+    expect(snapshot).toMatchObject({
+      lateSubmission: false,
+      receivedAt: `${tripEnd}T10:00:00.000Z`,
+      amendment: null
+    })
+    expect(snapshot).not.toHaveProperty('submissions')
+    expect(snapshot).not.toHaveProperty('historySequence')
+    expect(snapshot).not.toHaveProperty('retainedCatch')
+  })
+
+  test.each([
+    ['D+2 is received on time', 2, false],
+    ['D+3 is late', 3, true]
+  ])('Should classify a first submission at %s', async (_name, days, late) => {
+    const submittedOn = new Date(`${tripEnd}T12:00:00Z`)
+    submittedOn.setUTCDate(submittedOn.getUTCDate() + days)
+
+    const { update, snapshot } = await submitAt(
+      submittedOn.toISOString(),
+      newDraftExample
+    )
+
+    expect(update.$set.lateSubmission).toBe(late)
+    expect(snapshot.lateSubmission).toBe(late)
+  })
+
+  test('Should never classify a record as late when no threshold is configured', async () => {
+    const { update } = await submitAt('2030-01-01T12:00:00Z', newDraftExample, {
+      lateSubmissionThresholdDays: null
+    })
+
+    expect(update.$set.lateSubmission).toBe(false)
+  })
+
+  test('Should emit a system COMPLETED event only after the first submission', async () => {
+    const first = await submitAt(`${tripEnd}T10:00:00Z`, newDraftExample)
+    const firstEvents = first.db.collections[
+      'catch-record-history'
+    ].insertOne.mock.calls.map(([event]) => event)
+
+    expect(firstEvents.map((event) => event.eventType)).toEqual([
+      'SUBMITTED',
+      'COMPLETED'
+    ])
+    expect(firstEvents[1]).toMatchObject({
+      actorUserId: 'system',
+      actor: { kind: 'system', id: 'system' }
+    })
+    expect(firstEvents.map((event) => event.sequence)).toEqual([1, 2])
+
+    const amendedAt = '2030-01-01T12:00:00Z'
+    const resubmission = await submitAt(amendedAt, amendedDraftExample)
+    const events = resubmission.db.collections[
+      'catch-record-history'
+    ].insertOne.mock.calls.map(([event]) => event.eventType)
+
+    expect(events).toEqual(['RESUBMITTED'])
+  })
+
+  test('Should carry the stored late flag and attribute the root amendment to a resubmission', async () => {
+    const amendment = {
+      reason: 'Corrected landing weight',
+      amendedBy: { kind: 'user', id: OWNER_USER_ID },
+      amendedAt: '2030-01-01T09:00:00.000Z'
+    }
+    const fixture = {
+      ...amendedDraftExample,
+      lateSubmission: true,
+      receivedAt: '2026-10-09T10:00:00.000Z',
+      channel: 'web',
+      amendment
+    }
+
+    const { update, snapshot } = await submitAt('2030-01-01T12:00:00Z', fixture)
+
+    expect(update.$set).not.toHaveProperty('lateSubmission')
+    expect(update.$set).not.toHaveProperty('receivedAt')
+    expect(snapshot).toMatchObject({
+      lateSubmission: true,
+      receivedAt: '2026-10-09T10:00:00.000Z',
+      channel: 'web',
+      amendment
+    })
+    expect(update.$push.submissions).toMatchObject({
+      number: 2,
+      channel: 'web',
+      lateSubmission: true,
+      amendment
+    })
+  })
+})
+
 describe('#submitCatchRecord', () => {
   test('Should submit an eligible never-submitted draft for the first time', async () => {
     const db = buildFakeDb()

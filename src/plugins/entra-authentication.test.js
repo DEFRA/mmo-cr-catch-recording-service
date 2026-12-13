@@ -102,8 +102,8 @@ describe('#entraAuthentication', () => {
 
     expect(response.statusCode).toBe(200)
     expect(response.result).toEqual({
-      user: { userId: TEST_USER_ID, kind: 'user' },
-      credentials: { userId: TEST_USER_ID, kind: 'user' },
+      user: { userId: TEST_USER_ID, kind: 'user', clientId: null },
+      credentials: { userId: TEST_USER_ID, kind: 'user', clientId: null },
       artifacts: null
     })
   })
@@ -146,7 +146,7 @@ describe('#entraAuthentication', () => {
     })
 
     expect(response.result).toEqual({
-      user: { userId: TEST_USER_ID, kind: 'user' }
+      user: { userId: TEST_USER_ID, kind: 'user', clientId: null }
     })
   })
 

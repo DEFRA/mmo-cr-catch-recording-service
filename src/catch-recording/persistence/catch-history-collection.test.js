@@ -26,19 +26,24 @@ describe('#catch-history-collection', () => {
   })
 
   describe('ensureCatchHistoryIndexes', () => {
-    test('Should create exactly the one documented compound index', async () => {
+    test('Should create exactly the documented compound indexes', async () => {
       const createIndex = vi.fn().mockResolvedValue('index-name')
       const collection = { createIndex }
       const db = { collection: vi.fn().mockReturnValue(collection) }
 
       await ensureCatchHistoryIndexes(db)
 
-      expect(createIndex).toHaveBeenCalledExactlyOnceWith({
-        catchRecordId: 1,
-        ownerUserId: 1,
-        timestamp: 1,
-        _id: 1
-      })
+      expect(createIndex.mock.calls).toEqual([
+        [{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }],
+        [
+          { catchRecordId: 1, sequence: 1 },
+          {
+            unique: true,
+            partialFilterExpression: { sequence: { $exists: true } }
+          }
+        ],
+        [{ catchRecordId: 1, timestamp: 1, _id: 1 }]
+      ])
     })
   })
 })

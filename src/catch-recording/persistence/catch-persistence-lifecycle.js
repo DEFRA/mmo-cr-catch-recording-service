@@ -61,6 +61,44 @@ function assertArtifactsArray(artifacts) {
   }
 }
 
+function assertPlainObject(value, name) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`"${name}" must be a plain object`)
+  }
+}
+
+/**
+ * The optional Admin UI Support metadata committed atomically with a submission. `retainedCatch` and the
+ * `submissions[]` entry are written for every submission; `firstSubmission` (`lateSubmission` and
+ * `receivedAt`) only for the first, so those two are never recomputed or overwritten afterwards.
+ */
+function buildSubmissionMetadataUpdate({
+  retainedCatch,
+  firstSubmission,
+  submissionEntry
+}) {
+  const set = {}
+  if (retainedCatch !== undefined) {
+    set.retainedCatch = retainedCatch
+  }
+  if (firstSubmission !== undefined) {
+    assertPlainObject(firstSubmission, 'firstSubmission')
+    set.lateSubmission = firstSubmission.lateSubmission
+    set.receivedAt = firstSubmission.receivedAt
+  }
+
+  if (submissionEntry !== undefined) {
+    assertPlainObject(submissionEntry, 'submissionEntry')
+  }
+
+  return {
+    set,
+    ...(submissionEntry === undefined
+      ? {}
+      : { push: { submissions: submissionEntry } })
+  }
+}
+
 function assertSafeSubmissionNumber(submissionNumber) {
   if (!Number.isInteger(submissionNumber) || submissionNumber <= 0) {
     throw new TypeError('"submissionNumber" must be a positive integer')
@@ -91,8 +129,12 @@ function assertSafeSubmissionNumber(submissionNumber) {
  *   submittedAt: string,
  *   submittedBy: string,
  *   updatedAt: string,
- *   updatedBy: string
- * }} params
+ *   updatedBy: string,
+ *   retainedCatch?: boolean,
+ *   firstSubmission?: { lateSubmission: boolean, receivedAt: string },
+ *   submissionEntry?: object
+ * }} params the last three are the optional Admin UI Support metadata, committed in the same atomic
+ *   update (`$push` of the `submissions[]` entry; never a second write)
  * @returns {Promise<import('../domain/canonical-catch-record.js').CatchRecord|null>} The updated
  *   canonical record, or `null` when the record does not exist for this owner.
  * @throws {import('#/common/helpers/errors/application-error.js').ApplicationError}
@@ -109,7 +151,10 @@ export async function applySubmission(
     submittedAt,
     submittedBy,
     updatedAt,
-    updatedBy
+    updatedBy,
+    retainedCatch,
+    firstSubmission,
+    submissionEntry
   }
 ) {
   assertPlainString(id, 'id')
@@ -121,6 +166,11 @@ export async function applySubmission(
   assertPlainString(submittedBy, 'submittedBy')
   assertPlainString(updatedAt, 'updatedAt')
   assertPlainString(updatedBy, 'updatedBy')
+  const metadata = buildSubmissionMetadataUpdate({
+    retainedCatch,
+    firstSubmission,
+    submissionEntry
+  })
 
   const collection = getCatchRecordCollection(db)
 
@@ -142,8 +192,10 @@ export async function applySubmission(
           submittedAt,
           submittedBy,
           updatedAt,
-          updatedBy
+          updatedBy,
+          ...metadata.set
         },
+        ...(metadata.push ? { $push: metadata.push } : {}),
         $inc: { version: 1 }
       },
       { returnDocument: 'after' }
@@ -295,7 +347,9 @@ const EDIT_START_ELIGIBLE_STATUSES = Object.freeze([
  *
  * @param {import('mongodb').Db} db
  * @param {{ id: string, ownerUserId: string, expectedVersion: number, amendmentReason: string,
- *   updatedAt: string, updatedBy: string }} params `amendmentReason` is persisted at the record root.
+ *   amendment?: object, updatedAt: string, updatedBy: string }} params `amendmentReason` is persisted at
+ *   the record root; the optional `amendment` object (Admin UI Support F-2.4) is persisted with it in the
+ *   same atomic update.
  * @returns {Promise<import('../domain/canonical-catch-record.js').CatchRecord|null>} The updated
  *   canonical record, or `null` when the record does not exist for this owner.
  * @throws {import('#/common/helpers/errors/application-error.js').ApplicationError}
@@ -303,12 +357,23 @@ const EDIT_START_ELIGIBLE_STATUSES = Object.freeze([
  */
 export async function applyEditStart(
   db,
-  { id, ownerUserId, expectedVersion, amendmentReason, updatedAt, updatedBy }
+  {
+    id,
+    ownerUserId,
+    expectedVersion,
+    amendmentReason,
+    amendment,
+    updatedAt,
+    updatedBy
+  }
 ) {
   assertPlainString(id, 'id')
   assertPlainString(ownerUserId, 'ownerUserId')
   const matchedVersion = validateExpectedVersion(expectedVersion)
   assertPlainString(amendmentReason, 'amendmentReason')
+  if (amendment !== undefined) {
+    assertPlainObject(amendment, 'amendment')
+  }
   assertPlainString(updatedAt, 'updatedAt')
   assertPlainString(updatedBy, 'updatedBy')
 
@@ -328,6 +393,7 @@ export async function applyEditStart(
           status: PERSISTED_STATUSES.DRAFT,
           hasUnsubmittedChanges: true,
           amendmentReason,
+          ...(amendment === undefined ? {} : { amendment }),
           updatedAt,
           updatedBy
         },
