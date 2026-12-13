@@ -46,6 +46,18 @@ export function assertSafeListLimit(value, maxLimit) {
 }
 
 /**
+ * Rejects a value that is not a non-negative safe integer (a row cap, an offset).
+ *
+ * @param {unknown} value
+ * @param {string} fieldName
+ */
+export function assertNonNegativeInteger(value, fieldName) {
+  if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0) {
+    throw new TypeError(`"${fieldName}" must be a non-negative integer`)
+  }
+}
+
+/**
  * Rejects an update-changes object unless every key is on the explicit allow-list and every value is a
  * non-empty string. Rejects `__proto__`/`constructor`/`prototype` defensively (belt-and-braces against
  * prototype pollution), even though those keys could never match a real allow-list entry.

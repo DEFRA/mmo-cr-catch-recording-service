@@ -8,7 +8,7 @@
  */
 
 const ALLOWED_STRING_FIELDS = ['code', 'message', 'format']
-const ALLOWED_NUMBER_FIELDS = ['min', 'max']
+const ALLOWED_NUMBER_FIELDS = ['min', 'max', 'limit']
 
 function toSafePath(path) {
   if (typeof path === 'string') {

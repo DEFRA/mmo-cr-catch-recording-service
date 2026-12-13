@@ -103,14 +103,18 @@ describe('#protectedRoute', () => {
 
     expect(readRouteAuthorization({ settings: { app: options.app } })).toEqual({
       capability: Capability.UPDATE,
-      vesselIdParam: 'vesselId'
+      vesselIdParam: 'vesselId',
+      additionalCapabilities: [],
+      additionalCapabilitiesValid: true
     })
   })
 
   test('Should read no capability from a route that declares none', () => {
     expect(readRouteAuthorization({ route: { settings: {} } })).toEqual({
       capability: null,
-      vesselIdParam: undefined
+      vesselIdParam: undefined,
+      additionalCapabilities: [],
+      additionalCapabilitiesValid: true
     })
   })
 })

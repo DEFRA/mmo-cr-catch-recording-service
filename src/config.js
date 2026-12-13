@@ -168,6 +168,12 @@ export const config = convict({
       format: 'nat',
       default: 300,
       env: 'ADMIN_FACET_CACHE_TTL_SECONDS'
+    },
+    exportMaxRows: {
+      doc: 'The most rows a staff CSV export may contain. A filter matching more rows is refused with 422 EXPORT_TOO_LARGE; the file itself is also hard-limited to this many rows.',
+      format: 'nat',
+      default: 50_000,
+      env: 'EXPORT_MAX_ROWS'
     }
   },
   entra: {

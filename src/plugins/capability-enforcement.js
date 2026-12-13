@@ -32,11 +32,13 @@ function describeInvalidRoutes(server) {
     .table()
     .filter((route) => isProtected(route))
     .filter((route) => {
-      const { capability, vesselIdParam } = readRouteAuthorization(route)
+      const { capability, vesselIdParam, additionalCapabilitiesValid } =
+        readRouteAuthorization(route)
       const strategies = route.settings.auth.strategies ?? []
 
       return (
         !capability ||
+        !additionalCapabilitiesValid ||
         strategies.length !== 1 ||
         strategies[0] !== ENTRA_AUTH_STRATEGY ||
         (vesselIdParam !== undefined &&
@@ -89,7 +91,8 @@ export const capabilityEnforcement = {
           return h.continue
         }
 
-        const { capability, vesselIdParam } = readRouteAuthorization(request)
+        const { capability, vesselIdParam, additionalCapabilities } =
+          readRouteAuthorization(request)
         if (!capability) {
           reportMissingMapping(server)
           throw missingMappingError()
@@ -107,13 +110,17 @@ export const capabilityEnforcement = {
           throw authorizerUnavailableError()
         }
 
-        const decision = await server.capabilityAuthorizer.authorize(
-          getAuthenticatedUser(request),
-          capability,
-          { vesselId, correlationId: getTraceId() }
-        )
-        if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
-          throw authorizationDecisionError(decision)
+        // Every required capability must be granted; the first refusal ends the request
+        let decision
+        for (const required of [capability, ...additionalCapabilities]) {
+          decision = await server.capabilityAuthorizer.authorize(
+            getAuthenticatedUser(request),
+            required,
+            { vesselId, correlationId: getTraceId() }
+          )
+          if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
+            throw authorizationDecisionError(decision)
+          }
         }
 
         request.plugins[PLUGIN_NAME] = { decision }

@@ -441,6 +441,8 @@ retry) and serves the newest-first page read.
 
 **Lifecycle.** Retained with the record; adding a note appends a `NOTE_ADDED` history event (the note is written first).
 
+**Export read.** The catch-entries CSV export reads the notes of one batch of up to 500 trips with a single `{ catchRecordId: { $in: [...] } }` query on the same index (oldest first), never one query per row.
+
 ---
 
 ### Operational and template collections

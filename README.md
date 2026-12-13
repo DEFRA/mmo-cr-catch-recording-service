@@ -189,6 +189,20 @@ staff holding `catch-record.admin.note` can add one (`POST`, 1-2,000 characters,
 are immutable, stored in their own `catch-record-notes` collection, never returned by a fisher endpoint, and add a
 `NOTE_ADDED` history event.
 
+### Admin CSV exports
+
+Staff holding `catch-record.admin.export` can download the records a search would list
+(`GET /v1/admin/catch-records/export`), and staff holding BOTH `catch-record.admin.export` and
+`catch-record.admin.read-breakdown` can download the Trip breakdown with each trip's notes
+(`GET /v1/admin/catch-entries/export`). Both take the same filters as the matching search (paging is
+ignored), stream UTF-8 RFC 4180 CSV with `Cache-Control: no-store` and a
+`<name>-<yyyy-mm-dd>.csv` attachment name, show dates as `d MMMM yyyy` in Europe/London and prefix any text cell
+starting with `=`, `+`, `-`, `@`, a tab or a carriage return with `'`. `EXPORT_MAX_ROWS` (default `50000`) caps
+an export: a filter matching more rows is refused with `422 EXPORT_TOO_LARGE` before anything is streamed (the
+response carries the limit, never a count) and the file itself is hard-limited to the cap. Rows are read through
+one batched cursor, so memory does not grow with the row count. Each export is logged as `trip-data-exported`
+(filter names, rows, caller); the durable `TRIP_DATA_EXPORTED` audit event arrives with the audit outbox.
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

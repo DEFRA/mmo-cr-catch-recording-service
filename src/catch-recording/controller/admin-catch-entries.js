@@ -140,20 +140,22 @@ function isUnsatisfiable(criteria) {
 }
 
 /**
+ * Validates the entry filters and resolves them to the persistence criteria. Shared by the search and the
+ * CSV export so both accept exactly the same filters.
+ *
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
- * @param {object} input.query the Joi-validated query (filters, `page`, `pageSize`, `sort`)
+ * @param {object} input.filters the Joi-validated filters (no paging or sort)
  * @param {number} input.facetCacheTtlSeconds the vocabulary cache lifetime
- * @returns {Promise<object>} `{ items, page, pageSize, totalItems, totalPages }`
+ * @returns {Promise<{ criteria: object, unsatisfiable: boolean }>} `unsatisfiable` when a text filter
+ *   resolved to nothing, so no entry can match
  * @throws {ApplicationError} `INVALID_DATE`, `SEARCH_TERM_TOO_SHORT`, `FILTER_TOO_BROAD`
  */
-export async function searchAdminCatchEntries({
+export async function resolveEntrySearchCriteria({
   db,
-  query,
+  filters,
   facetCacheTtlSeconds
 }) {
-  const { page, pageSize, sort, ...filters } = query
-
   assertValidDates(filters)
   assertSearchTermsAllowed(
     filters,
@@ -174,8 +176,31 @@ export async function searchAdminCatchEntries({
     recordIds: await resolveRecordIds({ db, query: filters })
   }
 
+  return { criteria, unsatisfiable: isUnsatisfiable(criteria) }
+}
+
+/**
+ * @param {Object} input
+ * @param {import('mongodb').Db} input.db
+ * @param {object} input.query the Joi-validated query (filters, `page`, `pageSize`, `sort`)
+ * @param {number} input.facetCacheTtlSeconds the vocabulary cache lifetime
+ * @returns {Promise<object>} `{ items, page, pageSize, totalItems, totalPages }`
+ * @throws {ApplicationError} `INVALID_DATE`, `SEARCH_TERM_TOO_SHORT`, `FILTER_TOO_BROAD`
+ */
+export async function searchAdminCatchEntries({
+  db,
+  query,
+  facetCacheTtlSeconds
+}) {
+  const { page, pageSize, sort, ...filters } = query
+  const { criteria, unsatisfiable } = await resolveEntrySearchCriteria({
+    db,
+    filters,
+    facetCacheTtlSeconds
+  })
+
   // A text filter that resolved to nothing can match no entry, so the entries are never queried
-  const result = isUnsatisfiable(criteria)
+  const result = unsatisfiable
     ? { rows: [], totalItems: 0 }
     : await searchCatchEntries(db, { criteria, sort, page, pageSize })
 

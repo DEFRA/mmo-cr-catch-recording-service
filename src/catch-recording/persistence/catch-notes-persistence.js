@@ -168,3 +168,51 @@ export async function listCatchNotesPage(
     throw unexpectedPersistenceError(error)
   }
 }
+
+/** A batch of record ids is bounded so one `$in` read stays small. */
+const MAX_NOTE_LOOKUP_RECORDS = 1000
+
+/**
+ * The notes of many records in one read, oldest first per record, for the CSV export (no per-record
+ * query). A record with no notes is absent from the result.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ catchRecordIds: ReadonlyArray<string> }} params at most 1000 ids
+ * @returns {Promise<Map<string, ReadonlyArray<object>>>} notes keyed by catch record id
+ */
+export async function listCatchNotesForRecords(db, { catchRecordIds }) {
+  if (
+    !Array.isArray(catchRecordIds) ||
+    catchRecordIds.length > MAX_NOTE_LOOKUP_RECORDS ||
+    catchRecordIds.some((id) => typeof id !== 'string' || id.length === 0)
+  ) {
+    throw new TypeError(
+      `"catchRecordIds" must be at most ${MAX_NOTE_LOOKUP_RECORDS} non-empty strings`
+    )
+  }
+
+  const notesByRecord = new Map()
+  if (catchRecordIds.length === 0) {
+    return notesByRecord
+  }
+
+  try {
+    const documents = await getCatchNotesCollection(db)
+      .find(
+        { catchRecordId: { $in: [...catchRecordIds] } },
+        { projection: { ...NOTE_PROJECTION, catchRecordId: 1 } }
+      )
+      .sort({ catchRecordId: 1, sequence: 1 })
+      .toArray()
+
+    for (const document of documents) {
+      const notes = notesByRecord.get(document.catchRecordId) ?? []
+      notes.push(toNote(document))
+      notesByRecord.set(document.catchRecordId, notes)
+    }
+
+    return notesByRecord
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}

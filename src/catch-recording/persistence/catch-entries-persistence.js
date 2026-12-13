@@ -7,7 +7,11 @@ import {
 } from './catch-entries-query.js'
 import { getCatchRecordCollection } from './catch-record-collection.js'
 import { buildAdminSearchFilter } from './catch-admin-query.js'
-import { assertPlainString, assertSafeListLimit } from './persistence-guards.js'
+import {
+  assertNonNegativeInteger,
+  assertPlainString,
+  assertSafeListLimit
+} from './persistence-guards.js'
 import { unexpectedPersistenceError } from './catch-persistence-errors.js'
 
 /**
@@ -48,6 +52,15 @@ const ENTRY_PROJECTION = Object.freeze({
 })
 
 /** The closed set of vocabularies: the stored key path and name path of each filterable facet. */
+/** An export row needs the owning record id to look up its notes; the page projection never returns it. */
+const EXPORT_ENTRY_PROJECTION = Object.freeze({
+  ...ENTRY_PROJECTION,
+  recordId: 1
+})
+
+/** Export batches are fetched from the cursor this many rows at a time, so memory never grows with rows. */
+const EXPORT_BATCH_SIZE = 500
+
 const VOCABULARY_PATHS = Object.freeze({
   species: Object.freeze({ key: 'species.faoCode', name: 'species.name' }),
   gear: Object.freeze({ key: 'gear.id', name: 'gear.name' }),
@@ -145,6 +158,68 @@ export async function searchCatchEntries(
     }
   } catch (error) {
     throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * Whether more than `limit` entries match, without counting them: the id of the row at index `limit` is
+ * probed, which is equivalent to `limit(limit + 1)`.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object, limit: number }} params
+ * @returns {Promise<boolean>}
+ */
+export async function hasMoreCatchEntriesThan(db, { criteria, limit }) {
+  assertNonNegativeInteger(limit, 'limit')
+
+  try {
+    const probe = await getCatchEntriesCollection(db)
+      .find(buildCatchEntryFilter(criteria), {
+        readPreference: ADMIN_READ_PREFERENCE,
+        projection: { _id: 1 }
+      })
+      .skip(limit)
+      .limit(1)
+      .toArray()
+
+    return probe.length > 0
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * Streams at most `limit` entries one row at a time from a single batched cursor; the cursor is closed
+ * when the consumer stops early.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object, sort?: string, limit: number }} params
+ * @returns {AsyncGenerator<Readonly<object>>}
+ */
+export async function* streamCatchEntries(db, { criteria, sort, limit }) {
+  assertNonNegativeInteger(limit, 'limit')
+  // A MongoDB cursor limit of 0 means "no limit", so a zero cap must never reach it
+  if (limit === 0) {
+    return
+  }
+
+  const cursor = getCatchEntriesCollection(db)
+    .find(buildCatchEntryFilter(criteria), {
+      readPreference: ADMIN_READ_PREFERENCE,
+      projection: EXPORT_ENTRY_PROJECTION
+    })
+    .sort(buildCatchEntrySort(sort))
+    .limit(limit)
+    .batchSize(EXPORT_BATCH_SIZE)
+
+  try {
+    for await (const row of cursor) {
+      yield Object.freeze({ ...row })
+    }
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  } finally {
+    await cursor.close()
   }
 }
 

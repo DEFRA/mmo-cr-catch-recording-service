@@ -32,6 +32,20 @@ function catchRecordNotFoundError() {
 }
 
 /**
+ * The search guards shared by the list and the CSV export, so both accept exactly the same filters.
+ *
+ * @param {object} filters the Joi-validated search filters (no paging or sort)
+ * @returns {object} the same filters, ready for the persistence filter builder
+ * @throws {ApplicationError} `INVALID_DATE`, `SEARCH_TERM_TOO_SHORT`
+ */
+export function validateAdminSearchFilters(filters) {
+  assertValidDates(filters)
+  assertSearchTermsAllowed(filters, hasStructuredFilter(filters))
+
+  return filters
+}
+
+/**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
  * @param {object} input.query the Joi-validated query (filters, `page`, `pageSize`, `sort`)
@@ -40,10 +54,7 @@ function catchRecordNotFoundError() {
  */
 export async function searchAdminCatchRecords({ db, query }) {
   const { page, pageSize, sort, ...filters } = query
-  const criteria = filters
-
-  assertValidDates(criteria)
-  assertSearchTermsAllowed(criteria, hasStructuredFilter(criteria))
+  const criteria = validateAdminSearchFilters(filters)
 
   const result = await searchSubmittedCatchRecords(db, {
     criteria,

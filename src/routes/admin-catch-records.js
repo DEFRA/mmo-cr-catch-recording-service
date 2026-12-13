@@ -51,7 +51,7 @@ const sortValues = Object.keys(ADMIN_SORT_KEYS).flatMap((key) => [
   `-${key}`
 ])
 
-const searchQuerySchema = Joi.object({
+export const searchQuerySchema = Joi.object({
   s: searchTerm(),
   tripEndFrom: dateInput(),
   tripEndTo: dateInput(),

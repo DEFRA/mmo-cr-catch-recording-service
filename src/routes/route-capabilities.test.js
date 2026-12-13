@@ -4,7 +4,7 @@ import {
   allowedDecision,
   registerStubAuthorization
 } from '#/authorization/authorization-test-fixtures.js'
-import { Capability } from '#/authorization/capabilities.js'
+import { AdminCapability, Capability } from '#/authorization/capabilities.js'
 import {
   AuthorizationOutcome,
   createCapabilityAuthorizer,
@@ -125,6 +125,74 @@ describe('endpoint-to-capability mapping', () => {
         ]
       ].sort((a, b) => a[0].localeCompare(b[0]))
     )
+  })
+
+  describe('a route that needs more than one capability', () => {
+    const exportRoute = () => ({
+      method: 'GET',
+      path: '/two-capabilities',
+      options: protectedRoute({
+        capability: AdminCapability.EXPORT,
+        additionalCapabilities: [AdminCapability.READ_BREAKDOWN]
+      }),
+      handler: () => 'ok'
+    })
+
+    test('Should carry every required capability identifier as route metadata', async () => {
+      const { server } = await createServer({ routes: [exportRoute()] })
+
+      expect(server.table()[0].settings.app).toMatchObject({
+        requiredCapabilityId: 'catch-record.admin.export',
+        additionalCapabilityIds: ['catch-record.admin.read-breakdown']
+      })
+    })
+
+    test('Should grant only when every capability is granted, checking them in order', async () => {
+      const { server, authorize } = await createServer({
+        routes: [exportRoute()]
+      })
+
+      const response = await server.inject({
+        url: '/two-capabilities',
+        headers: BEARER
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(authorize.mock.calls.map((call) => call[1].capabilityId)).toEqual([
+        'catch-record.admin.export',
+        'catch-record.admin.read-breakdown'
+      ])
+    })
+
+    test('Should refuse, without running the handler, when the second capability is denied', async () => {
+      const { server } = await createServer({
+        routes: [exportRoute()],
+        authorize: async (_user, capability) =>
+          capability.capabilityId === 'catch-record.admin.read-breakdown'
+            ? {
+                outcome: AuthorizationOutcome.DENIED,
+                reason: DenialReason.CAPABILITY_NOT_GRANTED
+              }
+            : allowedDecision
+      })
+
+      const response = await server.inject({
+        url: '/two-capabilities',
+        headers: BEARER
+      })
+
+      expect(response.statusCode).toBe(403)
+    })
+
+    test('Should refuse to start when an additional capability is outside the catalogue', async () => {
+      const route = exportRoute()
+      route.options.app.additionalCapabilityIds = ['catch-record.not-approved']
+      const { server } = await createServer({ routes: [route] })
+
+      await expect(server.initialize()).rejects.toThrow(
+        /without a valid capability mapping: GET \/two-capabilities/
+      )
+    })
   })
 
   test('Should no longer expose the deprecated completion route', async () => {

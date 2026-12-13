@@ -4,7 +4,9 @@ import { buildAdminSearchFields } from '../domain/admin-search-text.js'
 import { CATCH_RECORD_COLLECTION } from './catch-record-collection.js'
 import {
   findSubmittedCatchRecordByReference,
-  searchSubmittedCatchRecords
+  hasMoreSubmittedCatchRecordsThan,
+  searchSubmittedCatchRecords,
+  streamSubmittedCatchRecords
 } from './catch-admin-persistence.js'
 import { buildAdminSearchFilter } from './catch-admin-query.js'
 import { newDraftExample } from '../domain/__fixtures__/canonical-catch-record.fixtures.js'
@@ -386,6 +388,69 @@ describe('#catch-admin-persistence (MongoDB integration)', () => {
     test('Should reject a non-string reference before any query', async () => {
       await expect(
         findSubmittedCatchRecordByReference(db, { reference: { $ne: null } })
+      ).rejects.toThrow(TypeError)
+    })
+  })
+  describe('export streaming (F-9)', () => {
+    const collectStream = async (params) => {
+      const rows = []
+      for await (const row of streamSubmittedCatchRecords(db, params)) {
+        rows.push(row)
+      }
+      return rows
+    }
+
+    test('Should hard-limit the stream to the cap even when more rows match', async () => {
+      await seed({}, {}, {}, {})
+
+      expect(await collectStream({ criteria: {}, limit: 3 })).toHaveLength(3)
+      expect(await collectStream({ criteria: {}, limit: 10 })).toHaveLength(4)
+    })
+
+    test('Should stream nothing, never everything, for a zero cap', async () => {
+      await seed({}, {})
+
+      expect(await collectStream({ criteria: {}, limit: 0 })).toHaveLength(0)
+    })
+
+    test('Should read lazily, closing the cursor when the consumer stops early', async () => {
+      await seed({}, {}, {})
+      const stream = streamSubmittedCatchRecords(db, {
+        criteria: {},
+        limit: 3
+      })
+
+      const first = await stream.next()
+      await stream.return()
+
+      expect(first.done).toBe(false)
+      expect(first.value.catchRecordReference).toMatch(/^GBR-TEST/)
+    })
+
+    test('Should never stream a never-submitted record', async () => {
+      await seed({}, { numberOfSubmissions: 0, status: 'DRAFT' })
+
+      expect(await collectStream({ criteria: {}, limit: 10 })).toHaveLength(1)
+    })
+
+    test.each([
+      [2, true],
+      [3, false],
+      [4, false]
+    ])(
+      'Should report overflow only when more than the cap match (cap %i)',
+      async (limit, expected) => {
+        await seed({}, {}, {})
+
+        expect(
+          await hasMoreSubmittedCatchRecordsThan(db, { criteria: {}, limit })
+        ).toBe(expected)
+      }
+    )
+
+    test('Should reject a cap that is not a non-negative integer', async () => {
+      await expect(
+        hasMoreSubmittedCatchRecordsThan(db, { criteria: {}, limit: -1 })
       ).rejects.toThrow(TypeError)
     })
   })

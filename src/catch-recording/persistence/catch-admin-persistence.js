@@ -1,6 +1,10 @@
 import { getCatchRecordCollection } from './catch-record-collection.js'
 import { toCanonicalRecord } from './catch-record-mapper.js'
-import { assertPlainString, assertSafeListLimit } from './persistence-guards.js'
+import {
+  assertNonNegativeInteger,
+  assertPlainString,
+  assertSafeListLimit
+} from './persistence-guards.js'
 import {
   malformedDocumentError,
   unexpectedPersistenceError
@@ -104,6 +108,77 @@ export async function searchSubmittedCatchRecords(
     return { rows: documents.map(toListRow), totalItems }
   } catch (error) {
     throw unexpectedPersistenceError(error)
+  }
+}
+
+/** Export batches are fetched from the cursor this many rows at a time, so memory never grows with rows. */
+const EXPORT_BATCH_SIZE = 500
+
+/**
+ * Whether more than `limit` submitted records match, without counting them: the id of the row at index
+ * `limit` is probed, which is equivalent to `limit(limit + 1)`.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object, limit: number }} params
+ * @returns {Promise<boolean>}
+ */
+export async function hasMoreSubmittedCatchRecordsThan(
+  db,
+  { criteria, limit }
+) {
+  assertNonNegativeInteger(limit, 'limit')
+
+  try {
+    const probe = await getCatchRecordCollection(db)
+      .find(buildAdminSearchFilter(criteria), {
+        readPreference: ADMIN_READ_PREFERENCE,
+        projection: { _id: 1 }
+      })
+      .skip(limit)
+      .limit(1)
+      .toArray()
+
+    return probe.length > 0
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * Streams at most `limit` submitted records one list row at a time from a single batched cursor; the
+ * cursor is closed when the consumer stops early.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object, sort?: string, limit: number }} params
+ * @returns {AsyncGenerator<Readonly<object>>}
+ */
+export async function* streamSubmittedCatchRecords(
+  db,
+  { criteria, sort, limit }
+) {
+  assertNonNegativeInteger(limit, 'limit')
+  // A MongoDB cursor limit of 0 means "no limit", so a zero cap must never reach it
+  if (limit === 0) {
+    return
+  }
+
+  const cursor = getCatchRecordCollection(db)
+    .find(buildAdminSearchFilter(criteria), {
+      readPreference: ADMIN_READ_PREFERENCE,
+      projection: LIST_ROW_PROJECTION
+    })
+    .sort(buildAdminSort(sort))
+    .limit(limit)
+    .batchSize(EXPORT_BATCH_SIZE)
+
+  try {
+    for await (const document of cursor) {
+      yield toListRow(document)
+    }
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  } finally {
+    await cursor.close()
   }
 }
 
