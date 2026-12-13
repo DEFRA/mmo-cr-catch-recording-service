@@ -75,13 +75,14 @@ async function readEvents(
   { catchRecordId, ownerUserId, limit, page, pageSize }
 ) {
   if (page === undefined) {
-    const events = await listCatchHistoryEventsForOwner(db, {
-      catchRecordId,
-      ownerUserId,
-      limit,
-      excludeEventTypes: FISHER_HIDDEN_EVENT_TYPES
-    })
-    return { events }
+    return {
+      events: await listCatchHistoryEventsForOwner(db, {
+        catchRecordId,
+        ownerUserId,
+        limit,
+        excludeEventTypes: FISHER_HIDDEN_EVENT_TYPES
+      })
+    }
   }
 
   const { events, totalItems } = await listCatchHistoryPageForOwner(db, {

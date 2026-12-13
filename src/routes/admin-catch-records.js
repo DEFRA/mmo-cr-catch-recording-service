@@ -28,6 +28,8 @@ import {
 } from '#/catch-recording/persistence/catch-admin-query.js'
 
 const HTTP_STATUS_OK = 200
+const CACHE_CONTROL_HEADER = 'Cache-Control'
+const NO_STORE = 'no-store'
 const HTTP_STATUS_CREATED = 201
 
 const DEFAULT_PAGE_SIZE = 10
@@ -137,7 +139,7 @@ async function searchHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 
@@ -149,7 +151,7 @@ async function submissionsHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 
@@ -163,7 +165,7 @@ async function historyHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 
@@ -177,7 +179,7 @@ async function notesHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 
@@ -197,7 +199,7 @@ async function addNoteHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_CREATED)
 }
 
@@ -229,7 +231,7 @@ const artifactHandler = (artifactType) => async (request, h) => {
     .response(body)
     .type(contentType)
     .header('Content-Disposition', `attachment; filename="${filename}"`)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 
@@ -243,7 +245,7 @@ async function detailHandler(request, h) {
 
   return h
     .response(response)
-    .header('Cache-Control', 'no-store')
+    .header(CACHE_CONTROL_HEADER, NO_STORE)
     .code(HTTP_STATUS_OK)
 }
 

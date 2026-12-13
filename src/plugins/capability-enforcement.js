@@ -28,6 +28,22 @@ function reportMissingMapping(server) {
 
 const isProtected = (route) => Boolean(route.settings.auth)
 
+function usesOnlyEntraStrategy(route) {
+  const strategies = route.settings.auth.strategies ?? []
+
+  return strategies.length === 1 && strategies[0] === ENTRA_AUTH_STRATEGY
+}
+
+const isVesselParamMissing = (route, vesselIdParam) =>
+  vesselIdParam !== undefined && !route.path.includes(`{${vesselIdParam}}`)
+
+// A route shared with staff checks the staff capability for a staff caller
+function selectCapability(user, { capability, staffCapability }) {
+  return user?.kind === CallerKind.STAFF && staffCapability
+    ? staffCapability
+    : capability
+}
+
 function describeInvalidRoutes(server) {
   return server
     .table()
@@ -39,16 +55,13 @@ function describeInvalidRoutes(server) {
         additionalCapabilitiesValid,
         staffCapabilityValid
       } = readRouteAuthorization(route)
-      const strategies = route.settings.auth.strategies ?? []
 
       return (
         !capability ||
         !additionalCapabilitiesValid ||
         !staffCapabilityValid ||
-        strategies.length !== 1 ||
-        strategies[0] !== ENTRA_AUTH_STRATEGY ||
-        (vesselIdParam !== undefined &&
-          !route.path.includes(`{${vesselIdParam}}`))
+        !usesOnlyEntraStrategy(route) ||
+        isVesselParamMissing(route, vesselIdParam)
       )
     })
     .map((route) => `${route.method.toUpperCase()} ${route.path}`)
@@ -97,18 +110,10 @@ export const capabilityEnforcement = {
           return h.continue
         }
 
-        const {
-          capability: routeCapability,
-          vesselIdParam,
-          additionalCapabilities,
-          staffCapability
-        } = readRouteAuthorization(request)
+        const authorization = readRouteAuthorization(request)
+        const { vesselIdParam, additionalCapabilities } = authorization
         const user = getAuthenticatedUser(request)
-        // A route shared with staff checks the staff capability for a staff caller
-        const capability =
-          user?.kind === CallerKind.STAFF && staffCapability
-            ? staffCapability
-            : routeCapability
+        const capability = selectCapability(user, authorization)
         if (!capability) {
           reportMissingMapping(server)
           throw missingMappingError()

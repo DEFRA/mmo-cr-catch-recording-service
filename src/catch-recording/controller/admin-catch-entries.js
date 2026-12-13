@@ -61,31 +61,37 @@ function hasNarrowingFilter(query) {
   return query.tripEndFrom !== undefined || query.tripEndTo !== undefined
 }
 
+const NULLABLE_ENTRY_FIELDS = Object.freeze([
+  'tripEndDate',
+  'vessel',
+  'departureDate',
+  'departurePort',
+  'returnPort',
+  'adminPort',
+  'species',
+  'gear',
+  'weightKg',
+  'retainedWeightKg',
+  'belowMinimumSizeKg',
+  'discardedKg',
+  'statisticalRectangle',
+  'createdBy',
+  'createdAt',
+  'receivedAt',
+  'channel',
+  'retainedCatch',
+  'amendmentReason'
+])
+
 function toEntryItem(row) {
   return {
-    tripEndDate: row.tripEndDate ?? null,
     reference: row.reference,
-    vessel: row.vessel ?? null,
-    departureDate: row.departureDate ?? null,
-    departurePort: row.departurePort ?? null,
-    returnPort: row.returnPort ?? null,
-    adminPort: row.adminPort ?? null,
-    species: row.species ?? null,
-    gear: row.gear ?? null,
-    weightKg: row.weightKg ?? null,
-    retainedWeightKg: row.retainedWeightKg ?? null,
-    belowMinimumSizeKg: row.belowMinimumSizeKg ?? null,
-    discardedKg: row.discardedKg ?? null,
+    ...Object.fromEntries(
+      NULLABLE_ENTRY_FIELDS.map((field) => [field, row[field] ?? null])
+    ),
     gearMeasurements: row.gearMeasurements ?? [],
-    statisticalRectangle: row.statisticalRectangle ?? null,
-    createdBy: row.createdBy ?? null,
-    createdAt: row.createdAt ?? null,
-    receivedAt: row.receivedAt ?? null,
-    channel: row.channel ?? null,
-    retainedCatch: row.retainedCatch ?? null,
     displayStatus: deriveAdminDisplayStatus(row),
-    lateSubmission: row.lateSubmission ?? false,
-    amendmentReason: row.amendmentReason ?? null
+    lateSubmission: row.lateSubmission ?? false
   }
 }
 

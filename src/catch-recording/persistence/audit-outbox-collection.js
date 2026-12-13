@@ -8,7 +8,9 @@
 export const AUDIT_OUTBOX_COLLECTION = 'audit-outbox'
 
 /** Delivered entries are removed by a TTL index this many seconds after delivery (PRD Appendix C: 7 days). */
-export const AUDIT_OUTBOX_DELIVERED_RETENTION_SECONDS = 7 * 24 * 60 * 60
+const DELIVERED_RETENTION_DAYS = 7
+export const AUDIT_OUTBOX_DELIVERED_RETENTION_SECONDS =
+  DELIVERED_RETENTION_DAYS * 24 * 60 * 60
 
 export const AUDIT_OUTBOX_STATUS = Object.freeze({
   PENDING: 'PENDING',

@@ -11,10 +11,14 @@ export const AUDIT_RELAY_LOCK_RESOURCE = 'audit-outbox-relay'
 
 const MAXIMUM_BATCHES_PER_CYCLE = 10
 const SECONDS_PER_MINUTE = 60
+const MAXIMUM_BACKOFF_EXPONENT = 30
 
 /** Exponential backoff from the number of attempts already made, capped. */
 export function computeBackoffMs({ attempts, baseMs, maxMs }) {
-  return Math.min(maxMs, baseMs * 2 ** Math.min(attempts, 30))
+  return Math.min(
+    maxMs,
+    baseMs * 2 ** Math.min(attempts, MAXIMUM_BACKOFF_EXPONENT)
+  )
 }
 
 async function recordOutcome({
@@ -69,8 +73,10 @@ function reportStats({
 
   if (alert) {
     logger?.error?.(fields, 'audit-outbox-oldest-pending-over-threshold')
-  } else if (summary.delivered > 0 || summary.failed > 0) {
+  } else if (summary.delivered + summary.failed > 0) {
     logger?.info?.(fields, 'audit-outbox-stats')
+  } else {
+    // An idle cycle is not logged
   }
 
   Promise.resolve(

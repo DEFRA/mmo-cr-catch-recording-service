@@ -166,7 +166,6 @@ export function toAmendmentView(amendment) {
  */
 export function toAdminDetail({ catchRecord, snapshot, submissionNumber }) {
   const submissions = catchRecord.numberOfSubmissions
-  const amendment = snapshot.amendment ?? null
 
   return {
     id: catchRecord.id,
@@ -181,22 +180,28 @@ export function toAdminDetail({ catchRecord, snapshot, submissionNumber }) {
     displayStatus: deriveAdminDisplayStatus(catchRecord),
     lateSubmission: catchRecord.lateSubmission ?? false,
     amended: submissions > 1,
-    amendment: toAmendmentView(amendment),
+    amendment: toAmendmentView(snapshot.amendment ?? null),
     amendmentInProgress: isAmendmentInProgress(catchRecord),
     channel: snapshot.channel ?? null,
     createdBy: toCreatedByView(
       snapshot.createdBySnapshot ?? catchRecord.createdBySnapshot
     ),
     vessel: toVesselView(snapshot.vessel),
-    tripStartDate: snapshot.trip?.dateStarted ?? null,
-    tripEndDate: snapshot.trip?.dateEnded ?? null,
-    departurePort: toPortView(snapshot.trip?.departurePort),
-    returnPort: toPortView(snapshot.trip?.returnPort),
+    ...toTripView(snapshot.trip),
     createdAt: snapshot.createdAt ?? catchRecord.createdAt ?? null,
     receivedAt: catchRecord.receivedAt ?? snapshot.receivedAt ?? null,
     retainedCatch: deriveRetainedCatch(snapshot),
     pairFishing: snapshot.pairFishing ?? null,
     gears: (snapshot.gears ?? []).map(toGearView),
     speciesNotLanded: (snapshot.speciesNotLanded ?? []).map(toCatchView)
+  }
+}
+
+function toTripView(trip) {
+  return {
+    tripStartDate: trip?.dateStarted ?? null,
+    tripEndDate: trip?.dateEnded ?? null,
+    departurePort: toPortView(trip?.departurePort),
+    returnPort: toPortView(trip?.returnPort)
   }
 }

@@ -103,6 +103,15 @@ function formatDateTime(value) {
 /** What a fisher sees in place of a staff member's name (Admin UI Support F-5.4). */
 const STAFF_AMENDER_LABEL = 'MMO staff'
 
+function describeAmender(amender) {
+  if (!amender) {
+    return null
+  }
+  return amender.kind === 'staff'
+    ? STAFF_AMENDER_LABEL
+    : (amender.displayName ?? null)
+}
+
 /**
  * The submission-attribution cells (Admin UI Support F-4.6), read only from the immutable snapshot. A
  * field that an older snapshot does not carry resolves to `null`, which the receipt renders as
@@ -116,17 +125,10 @@ export function describeSubmissionAttribution(snapshot) {
   const amendment = snapshot?.amendment
   const amender = amendment?.amendedBy
 
-  let amendedBy = null
-  if (amender?.kind === 'staff') {
-    amendedBy = STAFF_AMENDER_LABEL
-  } else if (amender) {
-    amendedBy = amender.displayName ?? null
-  }
-
   return {
     submissionSource: channelLabel(snapshot?.channel),
     submitterName: snapshot?.createdBySnapshot?.displayName ?? null,
-    amendedBy,
+    amendedBy: describeAmender(amender),
     amendedAt: amendment?.amendedAt ?? null
   }
 }

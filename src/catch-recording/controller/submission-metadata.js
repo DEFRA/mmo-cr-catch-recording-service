@@ -67,6 +67,20 @@ export function buildSnapshotMetadata({
   }
 }
 
+function toFirstSubmission(snapshot) {
+  return {
+    lateSubmission: snapshot.lateSubmission ?? false,
+    receivedAt: snapshot.receivedAt ?? snapshot.submittedAt
+  }
+}
+
+// A staff amendment is always a helpline-channel submission
+function resolveSubmissionChannel({ staffAmendment, snapshot, catchRecord }) {
+  return staffAmendment
+    ? CHANNELS.HELPLINE
+    : (snapshot.channel ?? catchRecord.channel ?? null)
+}
+
 /**
  * The metadata committed atomically with the submission, derived from the snapshot that was stored as the
  * artifact (so a crash-recovered snapshot and the database always agree).
@@ -98,23 +112,17 @@ export function buildCommitMetadata({
       createdBySnapshot:
         snapshot.createdBySnapshot ?? catchRecord.createdBySnapshot
     }),
-    ...(isResubmission
-      ? {}
-      : {
-          firstSubmission: {
-            lateSubmission: snapshot.lateSubmission ?? false,
-            receivedAt: snapshot.receivedAt ?? snapshot.submittedAt
-          }
-        }),
+    ...(isResubmission ? {} : { firstSubmission: toFirstSubmission(snapshot) }),
     submissionEntry: buildSubmissionEntry({
       number: snapshot.numberOfSubmissions,
       submittedAt: snapshot.submittedAt,
       receivedAt: snapshot.submittedAt,
       actor,
-      // A staff amendment is always a helpline-channel submission
-      channel: staffAmendment
-        ? CHANNELS.HELPLINE
-        : (snapshot.channel ?? catchRecord.channel ?? null),
+      channel: resolveSubmissionChannel({
+        staffAmendment,
+        snapshot,
+        catchRecord
+      }),
       amendment,
       lateSubmission: snapshot.lateSubmission ?? false
     })

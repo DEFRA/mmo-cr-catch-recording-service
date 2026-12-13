@@ -52,7 +52,7 @@ export function assertSafeListLimit(value, maxLimit) {
  * @param {string} fieldName
  */
 export function assertNonNegativeInteger(value, fieldName) {
-  if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new TypeError(`"${fieldName}" must be a non-negative integer`)
   }
 }

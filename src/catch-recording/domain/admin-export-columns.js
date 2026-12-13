@@ -86,7 +86,7 @@ export const CATCH_ENTRY_EXPORT_COLUMNS = Object.freeze([
     (row) => row.belowMinimumSizeKg
   ),
   recordColumn('Weight discarded (kg)', (row) => row.discardedKg),
-  recordColumn('Trip notes', (row, { timeZone, notes }) =>
+  recordColumn('Trip notes', (_row, { timeZone, notes }) =>
     formatNotes(notes ?? [], timeZone)
   )
 ])

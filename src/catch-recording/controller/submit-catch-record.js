@@ -480,6 +480,51 @@ async function loadSubmissionContext({
 }
 
 /**
+ * Stores the submission artifacts, then commits the submission. Extracted from the main orchestration
+ * function to keep its own length within the approved bound.
+ */
+async function storeAndCommitSubmission({
+  db,
+  catchArtifactStore,
+  catchRecord,
+  catchRecordId,
+  ownerUserId,
+  expectedVersion,
+  submissionNumber,
+  maxPdfRenderedItems,
+  isResubmission,
+  metadataRules,
+  actor
+}) {
+  const { snapshot, artifactMetadata } = await buildAndStoreSubmissionArtifacts(
+    {
+      catchArtifactStore,
+      catchRecord,
+      catchRecordId,
+      submissionNumber,
+      ownerUserId,
+      maxPdfRenderedItems,
+      metadataRules
+    }
+  )
+
+  const updated = await commitSubmission({
+    db,
+    ownerUserId,
+    catchRecordId,
+    expectedVersion,
+    catchRecord,
+    submissionNumber,
+    snapshot,
+    artifactMetadata,
+    isResubmission,
+    actor
+  })
+
+  return { snapshot, updated }
+}
+
+/**
  * Shapes the approved response and, when this attempt carried an `Idempotency-Key`, records the claim's
  * completed result for future replay. Extracted from the main orchestration function to keep its own
  * length within the approved bound.
@@ -572,30 +617,20 @@ export async function submitCatchRecord({
     catchRecord.numberOfSubmissions
   )
 
-  const { snapshot, artifactMetadata } = await buildAndStoreSubmissionArtifacts(
-    {
-      catchArtifactStore,
-      catchRecord,
-      catchRecordId,
-      submissionNumber,
-      ownerUserId,
-      maxPdfRenderedItems,
-      metadataRules: {
-        isResubmission,
-        businessTimezone,
-        lateSubmissionThresholdDays,
-        submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
-      }
-    }
-  )
-
-  const updated = await commitSubmission({
+  const { snapshot, updated } = await storeAndCommitSubmission({
     ...target,
+    catchArtifactStore,
     catchRecord,
     submissionNumber,
-    snapshot,
-    artifactMetadata,
+    ownerUserId,
+    maxPdfRenderedItems,
     isResubmission,
+    metadataRules: {
+      isResubmission,
+      businessTimezone,
+      lateSubmissionThresholdDays,
+      submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
+    },
     actor: buildCallerActor({
       authenticationContext,
       callerSnapshot,

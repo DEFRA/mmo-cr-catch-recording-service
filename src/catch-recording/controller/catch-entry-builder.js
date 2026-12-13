@@ -26,31 +26,17 @@ export function buildCatchEntryId({ recordId, gearSequence, catchSequence }) {
   return `${recordId}:${gearSequence}:${catchSequence}`
 }
 
-/**
- * @param {Object} input
- * @param {string} input.recordId
- * @param {string} input.reference the Trip ID
- * @param {object} input.snapshot the submission's immutable stored canonical JSON (with its additive
- *   admin metadata: `numberOfSubmissions`, `lateSubmission`, `receivedAt`, `channel`, `amendment`)
- * @returns {Array<object>} the entries of that submission
- */
-export function buildCatchEntries({ recordId, reference, snapshot }) {
-  const trip = snapshot.trip ?? {}
-  const vessel = toVesselView(snapshot.vessel)
-  const tripContext = {
-    recordId,
-    reference,
-    tripEndDate: trip.dateEnded ?? null,
-    departureDate: trip.dateStarted ?? null,
-    departurePort: toPortView(trip.departurePort),
-    returnPort: toPortView(trip.returnPort),
-    vessel: {
-      id: vessel.id,
-      name: vessel.name,
-      pln: vessel.pln,
-      rssNumber: vessel.rssNumber
-    },
-    adminPort: vessel.adminPort,
+function toTripPlaces(trip) {
+  return {
+    tripEndDate: trip?.dateEnded ?? null,
+    departureDate: trip?.dateStarted ?? null,
+    departurePort: toPortView(trip?.departurePort),
+    returnPort: toPortView(trip?.returnPort)
+  }
+}
+
+function toSubmissionContext(snapshot) {
+  return {
     createdBy: toCreatedByView(snapshot.createdBySnapshot),
     createdAt: snapshot.createdAt ?? null,
     receivedAt: snapshot.receivedAt ?? null,
@@ -60,6 +46,36 @@ export function buildCatchEntries({ recordId, reference, snapshot }) {
     lateSubmission: snapshot.lateSubmission ?? false,
     amendmentReason: snapshot.amendment?.reason ?? null
   }
+}
+
+function buildTripContext({ recordId, reference, snapshot }) {
+  const vessel = toVesselView(snapshot.vessel)
+
+  return {
+    recordId,
+    reference,
+    ...toTripPlaces(snapshot.trip),
+    vessel: {
+      id: vessel.id,
+      name: vessel.name,
+      pln: vessel.pln,
+      rssNumber: vessel.rssNumber
+    },
+    adminPort: vessel.adminPort,
+    ...toSubmissionContext(snapshot)
+  }
+}
+
+/**
+ * @param {Object} input
+ * @param {string} input.recordId
+ * @param {string} input.reference the Trip ID
+ * @param {object} input.snapshot the submission's immutable stored canonical JSON (with its additive
+ *   admin metadata: `numberOfSubmissions`, `lateSubmission`, `receivedAt`, `channel`, `amendment`)
+ * @returns {Array<object>} the entries of that submission
+ */
+export function buildCatchEntries({ recordId, reference, snapshot }) {
+  const tripContext = buildTripContext({ recordId, reference, snapshot })
 
   return (snapshot.gears ?? []).flatMap((association, index) => {
     const gearView = toGearView(association, index)

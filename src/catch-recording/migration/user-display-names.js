@@ -30,6 +30,15 @@ function readItems(body) {
   )
 }
 
+function collectDisplayNames(items, requestedIds, names) {
+  for (const item of items.filter(({ id }) => requestedIds.includes(id))) {
+    names.set(
+      item.id,
+      item.displayName.trim().slice(0, MAXIMUM_DISPLAY_NAME_LENGTH)
+    )
+  }
+}
+
 async function fetchChunk({ endpoint, token, fetchFn, timeoutMs, ids }) {
   const url = new URL(endpoint)
   url.searchParams.set('ids', ids.join(','))
@@ -96,14 +105,7 @@ export function createUserDisplayNameLookup({
           timeoutMs,
           ids
         })
-        for (const item of readItems(body)) {
-          if (ids.includes(item.id)) {
-            names.set(
-              item.id,
-              item.displayName.trim().slice(0, MAXIMUM_DISPLAY_NAME_LENGTH)
-            )
-          }
-        }
+        collectDisplayNames(readItems(body), ids, names)
       } catch {
         failedRequests += 1
       }
