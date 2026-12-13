@@ -2,13 +2,15 @@ openapi: 3.1.0
 
 info:
   title: MMO Catch Recording — Catch Recording Service API
-  version: "1.0.0"
+  version: "1.1.0"
   description: >-
     The JSON API exposed by the MMO Catch Recording Catch Recording Service to other Catch Recording
     client services. Describes the Catch Record lifecycle (draft creation, section saves, complete
     replacement, submission, edit-start, abandonment), queries (listing, retrieval,
     history, submission artifacts), vessel favourites and vessel-owned skippers, and the platform
-    health check.
+    health check. Staff-only read APIs for the MMO Admin UI (catch record search and detail) live under
+    `/v1/admin`; they are registered only when `ADMIN_ROUTES_ENABLED` is true and require the staff
+    `catch-record.admin.read` capability.
 
     This contract documents the service exactly as implemented. It is maintained manually alongside
     route changes — see `src/openapi/README.md` for how to validate and update it. The companion
@@ -35,6 +37,10 @@ tags:
     description: Vessel-scoped favourite gears, species, and ports.
   - name: Vessel Skippers
     description: Vessel-owned skipper records.
+  - name: Admin
+    description: >-
+      Staff-only read APIs for the MMO Admin UI. Cross-owner, never mutating, and never exposing drafts
+      that have not been submitted at least once.
 
 paths:
   /health:
@@ -689,6 +695,133 @@ paths:
         "401": { $ref: "#/components/responses/UnauthorizedError" }
         "403": { $ref: "#/components/responses/ForbiddenError" }
 
+  /v1/admin/catch-records:
+    get:
+      operationId: adminSearchCatchRecords
+      tags: [Admin]
+      summary: Search submitted Catch Records (staff)
+      description: >-
+        Cross-owner search over records submitted at least once, newest trip end first by default.
+        Free-text terms (`s`, `vessel`, `createdBy`, `adminPort`) match as a case-insensitive,
+        punctuation-insensitive "contains" and need at least 3 characters after normalisation unless
+        another filter narrows the search (`SEARCH_TERM_TOO_SHORT`). Repeated filters of different
+        kinds combine with AND; repeated `status` or `channel` values combine with OR. A `-` prefix on
+        `sort` reverses the direction (the tie-breaker flips too, so the same index serves both).
+        Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: vesselId
+          in: query
+          description: Exact vessel identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: createdBy
+          in: query
+          description: Creator display-name text.
+          schema: { type: string, maxLength: 64 }
+        - name: createdByUserId
+          in: query
+          description: Exact creator user identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          description: One or more display statuses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/AdminDisplayStatus" }
+        - name: channel
+          in: query
+          description: One or more submission channels.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/Channel" }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default, descending), `reference`, `vesselName` (ascending),
+            `createdAt` (descending); prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - createdAt
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -createdAt
+            default: tripEndDate
+      responses:
+        "200":
+          description: A page of submitted Catch Record summaries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCatchRecordPage" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+
+  /v1/admin/catch-records/{reference}:
+    get:
+      operationId: adminGetCatchRecord
+      tags: [Admin]
+      summary: Retrieve one submitted Catch Record (staff)
+      description: >-
+        Returns the content of the selected submission from its immutable stored snapshot, so
+        `submission=1` still shows the original after amendments. The latest submission is the default.
+        A record that has never been submitted, an unknown reference, and a submission that does not
+        exist are all `404 CATCH_RECORD_NOT_FOUND`. Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          description: The Catch Record reference; matched case-insensitively.
+          schema: { type: string, pattern: "^[A-Za-z0-9-]+$" }
+        - name: submission
+          in: query
+          required: false
+          description: The submission number (1 is the original record).
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        "200":
+          description: The selected submission of the Catch Record.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCatchRecordDetail" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -813,7 +946,10 @@ components:
 
     ErrorResponse:
       type: object
-      description: The one safe public error shape produced by the service's central error boundary.
+      description: >-
+        The one safe public error shape produced by the service's central error boundary. The admin
+        search endpoints add the `400` codes `INVALID_DATE` and `SEARCH_TERM_TOO_SHORT`, and the admin
+        detail endpoint answers `404 CATCH_RECORD_NOT_FOUND`.
       required: [statusCode, code, message]
       properties:
         statusCode: { type: integer }
@@ -1350,3 +1486,160 @@ components:
         skippers:
           type: array
           items: { $ref: "#/components/schemas/Skipper" }
+
+    Channel:
+      type: string
+      enum: [web, app, helpline, automated]
+
+    AdminDisplayStatus:
+      type: string
+      enum: [received, amended, late]
+      description: Staff-facing status derived from the submission count and lateness; never persisted.
+
+    Pagination:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalItems: { type: integer }
+        totalPages: { type: integer }
+
+    Actor:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [user, staff, system] }
+        id: { type: string }
+        displayName: { type: [string, "null"] }
+        role: { type: [string, "null"] }
+
+    Amendment:
+      type: object
+      required: [reason, amendedBy, amendedAt]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        amendedBy: { $ref: "#/components/schemas/Actor" }
+        amendedAt: { type: [string, "null"], format: date-time }
+
+    CreatedBy:
+      type: object
+      properties:
+        userId: { type: [string, "null"] }
+        displayName: { type: [string, "null"] }
+        vesselRole:
+          type: [string, "null"]
+          enum: ["Owner (Nominee)", "Skipper (Master)", null]
+
+    AdminVessel:
+      type: object
+      properties:
+        id: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        pln: { type: [string, "null"] }
+        rssNumber: { type: [string, "null"] }
+        administration: { type: [string, "null"] }
+        adminPort:
+          type: [object, "null"]
+          properties:
+            code: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+
+    AdminCatchRecordSummary:
+      type: object
+      properties:
+        id: { type: string }
+        reference: { type: string }
+        tripStartDate: { type: [string, "null"], format: date }
+        tripEndDate: { type: [string, "null"], format: date }
+        vessel: { $ref: "#/components/schemas/AdminVessel" }
+        createdBy: { oneOf: [{ $ref: "#/components/schemas/CreatedBy" }, { type: "null" }] }
+        retainedCatch: { type: [boolean, "null"] }
+        displayStatus: { $ref: "#/components/schemas/AdminDisplayStatus" }
+        lateSubmission: { type: boolean }
+        channel: { $ref: "#/components/schemas/Channel" }
+        createdAt: { type: [string, "null"], format: date-time }
+        receivedAt: { type: [string, "null"], format: date-time }
+        submissionCount: { type: integer }
+        amendmentInProgress: { type: boolean }
+      description: >-
+        List rows are read from the current stored record, so while an amendment is in progress the trip
+        and vessel fields can already reflect the draft; the detail view always uses the immutable snapshot.
+
+    AdminCatchRecordPage:
+      allOf:
+        - $ref: "#/components/schemas/Pagination"
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/AdminCatchRecordSummary" }
+
+    AdminCatch:
+      type: object
+      properties:
+        species:
+          type: object
+          properties:
+            id: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+            faoCode: { type: [string, "null"] }
+        weightKg:
+          type: [number, "null"]
+          description: The sum of the recorded retained, below-minimum-size and discarded weights.
+        retainedWeightKg: { type: [number, "null"] }
+        belowMinimumSizeKg: { type: [number, "null"] }
+        discardedKg: { type: [number, "null"] }
+
+    AdminGear:
+      type: object
+      properties:
+        sequence: { type: integer }
+        gear:
+          type: object
+          properties:
+            id: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+            category:
+              type: [string, "null"]
+              description: Always null until a gear category snapshot is stored.
+        measurements:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: [string, "null"] }
+              label: { type: [string, "null"] }
+              value: {}
+              unit: { type: [string, "null"] }
+        statisticalRectangle: { type: [string, "null"] }
+        catches:
+          type: array
+          items: { $ref: "#/components/schemas/AdminCatch" }
+
+    AdminCatchRecordDetail:
+      allOf:
+        - $ref: "#/components/schemas/AdminCatchRecordSummary"
+        - type: object
+          properties:
+            concurrencyVersion:
+              type: integer
+              description: Use as `If-Match` when amending.
+            selectedSubmission:
+              type: object
+              properties:
+                number: { type: integer }
+                label: { type: string, description: "`Original record` or `Amendment n`." }
+                isCurrent: { type: boolean }
+                isOriginal: { type: boolean }
+            amended: { type: boolean }
+            amendment: { oneOf: [{ $ref: "#/components/schemas/Amendment" }, { type: "null" }] }
+            departurePort: { oneOf: [{ $ref: "#/components/schemas/Port" }, { type: "null" }] }
+            returnPort: { oneOf: [{ $ref: "#/components/schemas/Port" }, { type: "null" }] }
+            pairFishing: { type: [object, "null"] }
+            gears:
+              type: array
+              items: { $ref: "#/components/schemas/AdminGear" }
+            speciesNotLanded:
+              type: array
+              items: { $ref: "#/components/schemas/AdminCatch" }

@@ -11,7 +11,9 @@ const FRAMEWORK_NEUTRAL_FILES = [
   'start-catch-record-edit.js',
   'vessel-profile-access.js',
   'vessel-favourites.js',
-  'vessel-skippers.js'
+  'vessel-skippers.js',
+  'admin-catch-records.js',
+  'admin-catch-record-view.js'
 ]
 
 describe('#architecture-boundary (controller authentication)', () => {

@@ -74,10 +74,15 @@ function assertPlainObject(value, name) {
  */
 function buildSubmissionMetadataUpdate({
   retainedCatch,
+  adminSearch,
   firstSubmission,
   submissionEntry
 }) {
   const set = {}
+  if (adminSearch !== undefined) {
+    assertPlainObject(adminSearch, 'adminSearch')
+    Object.assign(set, adminSearch)
+  }
   if (retainedCatch !== undefined) {
     set.retainedCatch = retainedCatch
   }
@@ -131,9 +136,10 @@ function assertSafeSubmissionNumber(submissionNumber) {
  *   updatedAt: string,
  *   updatedBy: string,
  *   retainedCatch?: boolean,
+ *   adminSearch?: object,
  *   firstSubmission?: { lateSubmission: boolean, receivedAt: string },
  *   submissionEntry?: object
- * }} params the last three are the optional Admin UI Support metadata, committed in the same atomic
+ * }} params the last four are the optional Admin UI Support metadata, committed in the same atomic
  *   update (`$push` of the `submissions[]` entry; never a second write)
  * @returns {Promise<import('../domain/canonical-catch-record.js').CatchRecord|null>} The updated
  *   canonical record, or `null` when the record does not exist for this owner.
@@ -153,6 +159,7 @@ export async function applySubmission(
     updatedAt,
     updatedBy,
     retainedCatch,
+    adminSearch,
     firstSubmission,
     submissionEntry
   }
@@ -168,6 +175,7 @@ export async function applySubmission(
   assertPlainString(updatedBy, 'updatedBy')
   const metadata = buildSubmissionMetadataUpdate({
     retainedCatch,
+    adminSearch,
     firstSubmission,
     submissionEntry
   })

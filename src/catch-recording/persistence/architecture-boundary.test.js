@@ -20,6 +20,8 @@ const FRAMEWORK_NEUTRAL_IDEMPOTENCY_CONTRACT_FILES = [
 
 const PERSISTENCE_SOURCE_FILES = [
   'catch-record-collection.js',
+  'catch-admin-query.js',
+  'catch-admin-persistence.js',
   'catch-record-mapper.js',
   'persistence-guards.js',
   'catch-persistence-errors.js',

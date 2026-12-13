@@ -643,6 +643,22 @@ Decisions recorded:
 - The automatic `COMPLETED` history event is attributed to a `system` actor (assumption to be confirmed).
 - `amendmentReason` is relaxed from 1–200 letters/digits/spaces to 1–500 characters without control characters.
 
+## Admin UI Support search and detail (Step 04)
+
+- `/v1/admin/catch-records` and `/v1/admin/catch-records/{reference}` are registered only when
+  `ADMIN_ROUTES_ENABLED` is `true` (default `false`) and need a staff token holding `catch-record.admin.read`.
+- Free-text terms are matched as a normalised contains (case, accents and punctuation ignored) and need at
+  least 3 characters unless another filter is present (`400 SEARCH_TERM_TOO_SHORT`); a term made only of
+  punctuation counts as empty. Dates must be real `YYYY-MM-DD` dates (`400 INVALID_DATE`). `pageSize` defaults to
+  10 and is capped at 100.
+- Display statuses: `received` = first submission not late, `late` = first submission late, `amended` = more than
+  one submission. Submission 1 is labelled "Original record" and submission n is "Amendment (n-1)".
+- `weightKg` is the sum of the recorded retained, below-minimum and discarded weights; stored weight fields are
+  unchanged. `gear.category` is `null` until a category snapshot is stored.
+- List rows read the current stored record, so trip and vessel fields can reflect a draft amendment in
+  progress; the detail view always reads the immutable submission snapshot.
+- Search fields exist only on records committed after this change; the Step 07 back-fill must populate older records.
+
 ## Security and privacy
 
 No credential, token, access key, or secret key is introduced by this step (none was added — there is no

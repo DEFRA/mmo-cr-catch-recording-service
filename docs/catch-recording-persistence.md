@@ -145,11 +145,25 @@ SUBMITTED, version }`.
 | `{ catchRecordReference: 1 }`, unique       | Enforces the unique friendly reference; backs `findCatchRecordByReference`'s exact-match query.                                                                     |
 | `{ ownerUserId: 1, createdAt: -1, _id: 1 }` | Backs `listCatchRecordsByOwner`'s exact filter + sort + tie-breaker shape, avoiding an in-memory sort.                                                              |
 
-Admin UI Support (additive) adds five indexes that all end in `trip.dateEnded` (descending) so the staff
-list needs no in-memory sort: `{ numberOfSubmissions, trip.dateEnded, _id }`,
-`{ lateSubmission, numberOfSubmissions, trip.dateEnded }`, `{ vessel.id, trip.dateEnded }`,
-`{ createdBySnapshot.userId, trip.dateEnded }` and `{ channel, trip.dateEnded }`. Text-search indexes arrive with
-the search feature. Existing indexes are unchanged and legacy records without the new fields stay valid.
+Admin UI Support (additive) adds the staff search indexes, all ending in `trip.dateEnded` (descending) then
+`catchRecordReference` so the default list needs no in-memory sort and the tie-breaker is deterministic:
+`{ trip.dateEnded, catchRecordReference }`, `{ numberOfSubmissions, trip.dateEnded, catchRecordReference }`,
+`{ lateSubmission, numberOfSubmissions, trip.dateEnded, catchRecordReference }`,
+`{ vessel.id, trip.dateEnded, catchRecordReference }`,
+`{ createdBySnapshot.userId, trip.dateEnded, catchRecordReference }` and
+`{ channel, trip.dateEnded, catchRecordReference }`, plus four multikey indexes, one on each derived
+`…SearchTrigrams` array (`searchTrigrams`, `vesselSearchTrigrams`, `creatorSearchTrigrams`,
+`adminPortSearchTrigrams`). Existing indexes are unchanged and legacy records without the new fields stay valid.
+
+**Staff search** (`catch-admin-persistence.js`, `catch-admin-query.js`): free text is normalised (lower-cased,
+accents and all punctuation removed, whitespace collapsed) into per-field search text and 3-character
+trigrams, written atomically with each submission commit and rebuilt on every resubmission. A term is matched
+by requiring all of its trigrams (an indexed `$all`) and then an exact normalised `contains` check, so there is
+never a full-collection regex scan. Queries use explicit projections, `skip`/`limit` bounded to 100,
+`countDocuments`, `readPreference: secondaryPreferred`, and only ever match `numberOfSubmissions >= 1`.
+A reversed sort flips both the sort key and the tie-breaker. Sorting by `vesselName` or `createdAt` has no
+dedicated index and is a recorded performance risk pending the 500,000-record benchmark. Records submitted
+before this change have no search fields until the Step 07 back-fill runs.
 
 No text, wildcard, TTL, history, idempotency, submission-operation, migration, or cache-related index
 exists, and no index backs a query shape Step 09 does not implement. Step 11's expected-version predicate

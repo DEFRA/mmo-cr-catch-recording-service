@@ -1,3 +1,5 @@
+import { ADMIN_SEARCH_FIELD_NAMES } from './admin-search-text.js'
+
 /**
  * The Admin UI Support metadata stored on a record for the staff read models. It is server-owned
  * evidence that the fisher-facing API never exposes, so the fisher response contract stays unchanged.
@@ -10,7 +12,8 @@ export const ADMIN_ONLY_ROOT_FIELDS = Object.freeze([
   'receivedAt',
   'amendment',
   'submissions',
-  'historySequence'
+  'historySequence',
+  ...ADMIN_SEARCH_FIELD_NAMES
 ])
 
 export const ADMIN_ONLY_VESSEL_FIELDS = Object.freeze([

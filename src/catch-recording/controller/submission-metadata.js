@@ -1,3 +1,4 @@
+import { buildAdminSearchFields } from '#/catch-recording/domain/admin-search-text.js'
 import { CHANNELS } from '#/catch-recording/domain/channel-policy.js'
 import { getTrustedBusinessDate } from '#/catch-recording/domain/business-date.js'
 import {
@@ -70,7 +71,7 @@ export function buildSnapshotMetadata({
  * @param {object} input.snapshot the stored immutable snapshot
  * @param {boolean} input.isResubmission
  * @param {object} input.actor the submitting actor snapshot
- * @returns {{ retainedCatch: boolean, firstSubmission?: { lateSubmission: boolean, receivedAt: string },
+ * @returns {{ retainedCatch: boolean, adminSearch: object, firstSubmission?: { lateSubmission: boolean, receivedAt: string },
  *   submissionEntry: object }}
  */
 export function buildCommitMetadata({
@@ -84,6 +85,12 @@ export function buildCommitMetadata({
 
   return {
     retainedCatch: deriveRetainedCatch(catchRecord),
+    adminSearch: buildAdminSearchFields({
+      catchRecordReference: catchRecord.catchRecordReference,
+      vessel: snapshot.vessel ?? catchRecord.vessel,
+      createdBySnapshot:
+        snapshot.createdBySnapshot ?? catchRecord.createdBySnapshot
+    }),
     ...(isResubmission
       ? {}
       : {

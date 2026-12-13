@@ -6,6 +6,7 @@ import { health } from '#/routes/health.js'
 import { example } from '#/routes/example.js'
 import { catchRecords } from '#/routes/catch-records.js'
 import { vesselProfiles } from '#/routes/vessel-profiles.js'
+import { adminCatchRecords } from '#/routes/admin-catch-records.js'
 
 /**
  * Drift-detection suite for `src/openapi/openapi.yaml`. Proves the committed contract parses, is
@@ -28,6 +29,7 @@ const REGISTERED_ROUTES = [health]
   .concat(example)
   .concat(catchRecords)
   .concat(vesselProfiles)
+  .concat(adminCatchRecords)
 
 function registeredOperationKeys() {
   return new Set(

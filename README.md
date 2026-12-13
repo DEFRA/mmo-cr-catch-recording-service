@@ -153,6 +153,12 @@ sequence. None of it appears in the fisher API. `CHANNEL_CLIENT_MAP` (client reg
 and `LATE_SUBMISSION_THRESHOLD_DAYS` (unset means never late) configure it; see
 [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Admin search and detail
+
+When `ADMIN_ROUTES_ENABLED` is `true`, staff holding `catch-record.admin.read` can search submitted records
+(`GET /v1/admin/catch-records`) and read one submission (`GET /v1/admin/catch-records/{reference}`). See
+[`docs/api-endpoints.md`](./docs/api-endpoints.md) and [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

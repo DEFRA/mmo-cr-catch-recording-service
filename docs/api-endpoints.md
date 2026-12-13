@@ -112,6 +112,20 @@ Source: `src/routes/vessel-profiles.js`. Full contract:
 
 ---
 
+## Admin (staff) read APIs
+
+Source: `src/routes/admin-catch-records.js`. Registered only when `ADMIN_ROUTES_ENABLED` is `true` (default
+`false`). They require a staff Entra token (the `ENTRA_STAFF_*` tenant) whose roles grant the capability; a
+fisher token is refused even if it somehow carried the capability. They are cross-owner, read-only and only
+ever return records submitted at least once. Responses carry `Cache-Control: no-store`.
+
+| Method | Path                                  | Auth                              | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| :----- | :------------------------------------ | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/admin/catch-records`             | Entra + `catch-record.admin.read` | Search. Query: `s`, `vessel`, `createdBy`, `adminPort` (case/punctuation-insensitive contains, max 64, at least 3 characters unless another filter is present, otherwise `400 SEARCH_TERM_TOO_SHORT`), `tripEndFrom`, `tripEndTo` (`YYYY-MM-DD`, else `400 INVALID_DATE`), `vesselId`, `createdByUserId`, repeatable `status` (`received`, `amended`, `late`) and `channel`, `page` (default 1), `pageSize` (default 10, max 100), `sort` (`tripEndDate` default, `reference`, `vesselName`, `createdAt`; `-` prefix reverses). Returns `{ items, page, pageSize, totalItems, totalPages }`. |
+| GET    | `/v1/admin/catch-records/{reference}` | Entra + `catch-record.admin.read` | One submission, from its immutable stored snapshot (`submission` query, default latest; `1` is the original record). Unknown reference, never-submitted draft or unknown submission is `404 CATCH_RECORD_NOT_FOUND`.                                                                                                                                                                                                                                                                                                                                                                         |
+
+---
+
 ## Endpoint count summary
 
 ```text
@@ -121,8 +135,9 @@ Catch Records commands:       7
 Catch Records queries:        5
 Vessel favourites:            9  (3 resource types x list/add/remove)
 Vessel skippers:              3
+Admin (staff, flag-gated):    2
 -----------------------------------
-Total:                        27
+Total:                        29
 
 OpenAPI contract delivery (not counted above): 2  (GET /openapi.json, GET /openapi.yaml)
 ```
