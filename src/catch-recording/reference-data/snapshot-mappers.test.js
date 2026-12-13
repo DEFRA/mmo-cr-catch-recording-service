@@ -117,8 +117,8 @@ describe('#mapGearCharacteristicSnapshot', () => {
 
     expect(snapshot.administrationSnapshot).toBe('England')
     expect(snapshot.adminPortSnapshot).toEqual({
-      codeSnapshot: 'PLY',
-      nameSnapshot: 'Plymouth'
+      code: 'PLY',
+      name: 'Plymouth'
     })
   })
 })

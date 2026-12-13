@@ -153,6 +153,15 @@ sequence. None of it appears in the fisher API. `CHANNEL_CLIENT_MAP` (client reg
 and `LATE_SUBMISSION_THRESHOLD_DAYS` (unset means never late) configure it; see
 [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Admin metadata migration
+
+One-off, resumable scripts back-fill the admin metadata on records submitted earlier:
+`npm run migrate:preflight`, `migrate:backfill-admin-metadata`, `migrate:backfill-history-sequence`,
+`migrate:rebuild-catch-entries` and `migrate:reconcile` (all support `--dry-run`, `--record`, `--after` and
+`--batch-size`). They need `USER_PROFILE_SERVICE_URL`/`USER_PROFILE_SERVICE_TOKEN` and
+`BACKFILL_REFERENCE_DATA_BEARER_TOKEN` for display names and vessel admin ports (both optional; gaps are
+reported). See the [runbook](./docs/catch-recording-operational-runbook.md) for the deployment order and rollback.
+
 ### Admin search and detail
 
 When `ADMIN_ROUTES_ENABLED` is `true`, staff holding `catch-record.admin.read` can search submitted records

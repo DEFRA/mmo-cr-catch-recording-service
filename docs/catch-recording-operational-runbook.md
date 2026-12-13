@@ -74,6 +74,51 @@ and outbound dependency call carries the CDP tracing header (`tracing.header`, d
 complete skipper payloads, PDF content, or raw dependency responses (see `docs/configuration-decisions.md`
 → "Security and privacy").
 
+## Admin metadata migration (Admin UI Support)
+
+Records submitted before the Admin UI Support fields existed are back-filled by one-off, resumable scripts in
+`scripts/` (logic in `src/catch-recording/migration/`). They are **never run against production by
+development**; the release team runs them per environment. Every script prints one JSON report to stdout
+(progress goes to stderr) and exits non-zero when a record failed or a check failed.
+
+| Command                                     | Effect                                                                                                                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run migrate:preflight`                 | Read-only checks: case-colliding references, submitted-record count, missing snapshot metadata, owner display-name sample, trigram index estimate (always **Blocked**) |
+| `npm run migrate:backfill-admin-metadata`   | Fills only **absent** admin fields (creator snapshot, channel, late flag, receipt time, `submissions[]`, vessel admin port) and sets `adminMetadataVersion = 1`        |
+| `npm run migrate:backfill-history-sequence` | Optional: gives legacy history events a `sequence` from the record's `historySequence` counter                                                                         |
+| `npm run migrate:rebuild-catch-entries`     | Rebuilds the `catch-entries` read model from each record's latest submitted JSON snapshot (stale rows removed)                                                         |
+| `npm run migrate:reconcile`                 | Read-only reconciliation checks; its report is the release evidence                                                                                                    |
+
+Options (pass after `--`): `--dry-run` (report only, no writes), `--record <id>` (one record), `--after <id>`
+(resume after the last processed `_id`, reported as `lastId`), `--batch-size <1..1000>` (default 500) and, for
+reconcile, `--skip-snapshots`. A record is updated with a version-guarded `updateOne`, so a concurrent write is
+skipped (`skippedConcurrent`) and picked up on the next run; a per-record failure is isolated and reported by
+error name only. Re-running is always safe and never overwrites a live value.
+
+Environment (see `docs/configuration-decisions.md`): `MONGO_URI`/`MONGO_DATABASE` and `CATCH_ARTIFACTS_*` as the
+service; `USER_PROFILE_SERVICE_URL` + `USER_PROFILE_SERVICE_TOKEN` (creator display names; optional — unresolved
+names are reported as `displayNameUnresolved`); `BACKFILL_REFERENCE_DATA_BEARER_TOKEN` (vessel admin port;
+optional — reported as `vesselSnapshotUnavailable`).
+
+**Deployment order.**
+
+1. Deploy the release (new-field writers) with `ADMIN_ROUTES_ENABLED=false`.
+2. `migrate:preflight`; resolve any failure.
+3. `migrate:backfill-admin-metadata -- --dry-run`, review the report and gaps, then run it for real.
+4. Optionally `migrate:backfill-history-sequence`.
+5. `migrate:rebuild-catch-entries`.
+6. Re-run `migrate:backfill-admin-metadata` as a final pass so records submitted during the migration also carry
+   the marker (reconciliation check 1 depends on it).
+7. `migrate:reconcile`; store the output in `docs/catch-recording-release-evidence.md`.
+8. Set `ADMIN_ROUTES_ENABLED=true`.
+
+**Rollback.** Set `ADMIN_ROUTES_ENABLED=false` (and `AUDIT_OUTBOX_ENABLED=false` when the outbox exists). The
+migration is additive and non-destructive; a failed or interrupted run is simply re-run.
+
+**Known quirk.** Legacy history events sequenced by the back-fill receive numbers higher than events already
+sequenced by live writes; their `timestamp` remains the authority for chronology. Interrupted runs may leave
+gaps in `sequence`, never duplicates.
+
 ## Known operational gaps
 
 See `docs/catch-recording-known-risks.md` for the confirmed gaps (performance targets, retention/

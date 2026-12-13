@@ -124,6 +124,10 @@ never an object spread):
 | `completedAt`                                                                                                                                                              | string \| `null`               | required                                           | `null`                           | server-owned                                              | `null` until completion                                                                                                                                                                                             |
 | `completedBy`                                                                                                                                                              | string \| `null`               | required                                           | `null`                           | server-owned                                              | ditto                                                                                                                                                                                                               |
 
+`adminMetadataVersion` (integer `1`) is a **migration-only marker** written by
+`npm run migrate:backfill-admin-metadata`; it is not part of the canonical mapping and never appears in any API
+response. Reconciliation counts it to prove every submitted record was back-filled.
+
 Server-owned field names are the single source of truth in
 `src/catch-recording/domain/server-owned-fields.js` (`SERVER_OWNED_FIELDS`/`isServerOwnedField`); the
 client-owned canonical sections are exactly `vessel`, `trip`, `pairFishing`, `gears`, `speciesNotLanded`.

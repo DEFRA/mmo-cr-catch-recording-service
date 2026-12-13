@@ -340,6 +340,21 @@ export const config = convict({
       format: 'nat',
       default: 100,
       env: 'USER_PROFILE_SERVICE_RETRY_DELAY_MS'
+    },
+    userProfileBaseUrl: {
+      doc: 'Base URL of the User Profile Service for service-credential calls (user display-name snapshots for the metadata back-fill). Must be https (http only for localhost).',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_URL'
+    },
+    userProfileServiceToken: {
+      doc: 'Service credential for the User Profile Service snapshot lookup, audit ingestion and grant validation. Secret: never logged or stored.',
+      format: String,
+      nullable: true,
+      sensitive: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_TOKEN'
     }
   },
   referenceData: {
@@ -374,6 +389,16 @@ export const config = convict({
       format: 'nat',
       default: 100,
       env: 'REFERENCE_DATA_SERVICE_RETRY_DELAY_MS'
+    }
+  },
+  migration: {
+    referenceDataBearerToken: {
+      doc: 'Operator-supplied bearer token the one-off migration scripts use to read vessel administrative data from the Reference Data Service (the scripts have no inbound caller). Secret: set for that process only; never stored, logged or committed.',
+      format: String,
+      nullable: true,
+      sensitive: true,
+      default: null,
+      env: 'BACKFILL_REFERENCE_DATA_BEARER_TOKEN'
     }
   },
   catchArtifacts: {

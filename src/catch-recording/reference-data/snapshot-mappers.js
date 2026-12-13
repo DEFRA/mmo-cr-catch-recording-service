@@ -10,7 +10,7 @@
  *   lengthOverallMetres: number }} vessel
  * @returns {Readonly<{ rssSnapshot: string|null, nameSnapshot: string, externalMarkSnapshot: string|null,
  *   lengthOverallMetresSnapshot: number, administrationSnapshot: string|null,
- *   adminPortSnapshot: { codeSnapshot: string, nameSnapshot: string }|null }>}
+ *   adminPortSnapshot: { code: string, name: string }|null }>}
  */
 export function mapVesselSnapshot(vessel) {
   return Object.freeze({
@@ -21,8 +21,8 @@ export function mapVesselSnapshot(vessel) {
     administrationSnapshot: vessel.administration ?? null,
     adminPortSnapshot: vessel.adminPort
       ? Object.freeze({
-          codeSnapshot: vessel.adminPort.code,
-          nameSnapshot: vessel.adminPort.name
+          code: vessel.adminPort.code,
+          name: vessel.adminPort.name
         })
       : null
   })
