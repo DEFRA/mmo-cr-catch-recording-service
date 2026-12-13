@@ -183,11 +183,23 @@ export function toAdminDetail({ catchRecord, snapshot, submissionNumber }) {
     amendment: toAmendmentView(snapshot.amendment ?? null),
     amendmentInProgress: isAmendmentInProgress(catchRecord),
     channel: snapshot.channel ?? null,
+    ...toIdentityView(catchRecord, snapshot),
+    ...toTripView(snapshot.trip),
+    ...toSnapshotContentView(catchRecord, snapshot)
+  }
+}
+
+function toIdentityView(catchRecord, snapshot) {
+  return {
     createdBy: toCreatedByView(
       snapshot.createdBySnapshot ?? catchRecord.createdBySnapshot
     ),
-    vessel: toVesselView(snapshot.vessel),
-    ...toTripView(snapshot.trip),
+    vessel: toVesselView(snapshot.vessel)
+  }
+}
+
+function toSnapshotContentView(catchRecord, snapshot) {
+  return {
     createdAt: snapshot.createdAt ?? catchRecord.createdAt ?? null,
     receivedAt: catchRecord.receivedAt ?? snapshot.receivedAt ?? null,
     retainedCatch: deriveRetainedCatch(snapshot),
