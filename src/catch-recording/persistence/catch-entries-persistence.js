@@ -1,0 +1,220 @@
+import { getCatchEntriesCollection } from './catch-entries-collection.js'
+import {
+  CATCH_ENTRY_MAX_PAGE_SIZE,
+  CATCH_ENTRY_MAX_RESOLVED_VALUES,
+  buildCatchEntryFilter,
+  buildCatchEntrySort
+} from './catch-entries-query.js'
+import { getCatchRecordCollection } from './catch-record-collection.js'
+import { buildAdminSearchFilter } from './catch-admin-query.js'
+import { assertPlainString, assertSafeListLimit } from './persistence-guards.js'
+import { unexpectedPersistenceError } from './catch-persistence-errors.js'
+
+/**
+ * `CatchEntriesPersistence`: the derived `catch-entries` read model (Admin UI Support F-8). Two jobs:
+ * keep the latest submitted version of one record's entries in step with the record, and serve the staff
+ * search. Reads prefer a secondary (F-3.6). It owns no source-of-truth data: dropping the collection and
+ * rebuilding it loses nothing.
+ */
+
+const ADMIN_READ_PREFERENCE = 'secondaryPreferred'
+const VOCABULARY_MAX_TIME_MS = 15_000
+
+const ENTRY_PROJECTION = Object.freeze({
+  reference: 1,
+  gearSequence: 1,
+  tripEndDate: 1,
+  departureDate: 1,
+  departurePort: 1,
+  returnPort: 1,
+  vessel: 1,
+  adminPort: 1,
+  species: 1,
+  gear: 1,
+  weightKg: 1,
+  retainedWeightKg: 1,
+  belowMinimumSizeKg: 1,
+  discardedKg: 1,
+  gearMeasurements: 1,
+  statisticalRectangle: 1,
+  createdBy: 1,
+  createdAt: 1,
+  receivedAt: 1,
+  channel: 1,
+  retainedCatch: 1,
+  numberOfSubmissions: 1,
+  lateSubmission: 1,
+  amendmentReason: 1
+})
+
+/** The closed set of vocabularies: the stored key path and name path of each filterable facet. */
+const VOCABULARY_PATHS = Object.freeze({
+  species: Object.freeze({ key: 'species.faoCode', name: 'species.name' }),
+  gear: Object.freeze({ key: 'gear.id', name: 'gear.name' }),
+  departurePort: Object.freeze({
+    key: 'departurePort.code',
+    name: 'departurePort.name'
+  }),
+  returnPort: Object.freeze({
+    key: 'returnPort.code',
+    name: 'returnPort.name'
+  }),
+  adminPort: Object.freeze({ key: 'adminPort.code', name: 'adminPort.name' })
+})
+
+export const CATCH_ENTRY_VOCABULARIES = Object.freeze(
+  Object.keys(VOCABULARY_PATHS)
+)
+
+/**
+ * Makes the stored entries of one record exactly `entries`: upserts every new entry by its deterministic
+ * `_id`, then removes entries of that record that are no longer present (a superseded amendment). Each
+ * entry is replaced atomically, so a reader never sees a duplicate; the whole set is eventually
+ * consistent, and safe to repeat.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ recordId: string, entries: ReadonlyArray<{ _id: string, recordId: string }> }} params
+ * @returns {Promise<{ written: number, removed: number }>}
+ */
+export async function syncCatchEntriesForRecord(db, { recordId, entries }) {
+  assertPlainString(recordId, 'recordId')
+  if (entries.some((entry) => entry.recordId !== recordId)) {
+    throw new TypeError('Every entry must belong to the supplied record')
+  }
+
+  const collection = getCatchEntriesCollection(db)
+
+  try {
+    if (entries.length > 0) {
+      await collection.bulkWrite(
+        entries.map((entry) => ({
+          replaceOne: {
+            filter: { _id: entry._id },
+            replacement: entry,
+            upsert: true
+          }
+        })),
+        { ordered: false }
+      )
+    }
+
+    const stale = await collection.deleteMany({
+      recordId,
+      _id: { $nin: entries.map((entry) => entry._id) }
+    })
+
+    return { written: entries.length, removed: stale.deletedCount }
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object, sort?: string, page: number, pageSize: number }} params resolved criteria
+ *   (see `buildCatchEntryFilter`) and a bounded 1-based page
+ * @returns {Promise<{ rows: ReadonlyArray<object>, totalItems: number }>}
+ */
+export async function searchCatchEntries(
+  db,
+  { criteria, sort, page, pageSize }
+) {
+  assertSafeListLimit(pageSize, CATCH_ENTRY_MAX_PAGE_SIZE)
+  if (!Number.isInteger(page) || page < 1) {
+    throw new TypeError('"page" must be a positive integer')
+  }
+
+  const filter = buildCatchEntryFilter(criteria)
+  const collection = getCatchEntriesCollection(db)
+  const options = { readPreference: ADMIN_READ_PREFERENCE }
+
+  try {
+    const [rows, totalItems] = await Promise.all([
+      collection
+        .find(filter, { ...options, projection: ENTRY_PROJECTION })
+        .sort(buildCatchEntrySort(sort))
+        .skip((page - 1) * pageSize)
+        .limit(pageSize)
+        .toArray(),
+      collection.countDocuments(filter, options)
+    ])
+
+    return {
+      rows: rows.map((row) => Object.freeze({ ...row })),
+      totalItems
+    }
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * The distinct `{ key, name }` pairs present in `catch-entries` for one facet. Answered from the facet's
+ * `key, name` index and cached by the caller - never a collection scan on the request path.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ vocabulary: 'species'|'gear'|'departurePort'|'returnPort'|'adminPort' }} params
+ * @returns {Promise<Array<{ key: string, name: string|null }>>} entries whose key is present
+ */
+export async function listCatchEntryVocabulary(db, { vocabulary }) {
+  if (!Object.hasOwn(VOCABULARY_PATHS, vocabulary)) {
+    throw new TypeError(`"${String(vocabulary)}" is not a known vocabulary`)
+  }
+
+  const { key, name } = VOCABULARY_PATHS[vocabulary]
+
+  try {
+    const groups = await getCatchEntriesCollection(db)
+      .aggregate(
+        [
+          { $group: { _id: { key: `$${key}`, name: `$${name}` } } },
+          { $match: { '_id.key': { $type: 'string' } } }
+        ],
+        {
+          readPreference: ADMIN_READ_PREFERENCE,
+          maxTimeMS: VOCABULARY_MAX_TIME_MS,
+          allowDiskUse: true
+        }
+      )
+      .toArray()
+
+    return groups.map((group) => ({
+      key: group._id.key,
+      name: typeof group._id.name === 'string' ? group._id.name : null
+    }))
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}
+
+/**
+ * Resolves the trip-level text filters (`s`, `vessel`) to a bounded list of record ids through the
+ * catch-record search fields (F-3.6) - never by scanning entries.
+ *
+ * @param {import('mongodb').Db} db
+ * @param {{ criteria: object }} params the F-3.1 text/date criteria (`s`, `vessel`, `tripEndFrom/To`)
+ * @returns {Promise<{ recordIds: string[], tooBroad: boolean }>} `tooBroad` when more than the bound match
+ */
+export async function findSubmittedRecordIdsForSearch(db, { criteria }) {
+  const filter = buildAdminSearchFilter(criteria)
+
+  try {
+    const documents = await getCatchRecordCollection(db)
+      .find(filter, {
+        readPreference: ADMIN_READ_PREFERENCE,
+        projection: { _id: 1 }
+      })
+      .limit(CATCH_ENTRY_MAX_RESOLVED_VALUES + 1)
+      .toArray()
+
+    const tooBroad = documents.length > CATCH_ENTRY_MAX_RESOLVED_VALUES
+    return {
+      recordIds: documents
+        .slice(0, CATCH_ENTRY_MAX_RESOLVED_VALUES)
+        .map((document) => document._id),
+      tooBroad
+    }
+  } catch (error) {
+    throw unexpectedPersistenceError(error)
+  }
+}

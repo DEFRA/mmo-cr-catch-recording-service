@@ -18,6 +18,7 @@
    - [`catch-record-history`](#catch-record-history)
    - [`catch-idempotency-claims`](#catch-idempotency-claims)
    - [`vessel-profiles`](#vessel-profiles)
+   - [`catch-entries`](#catch-entries)
    - [Operational and template collections](#operational-and-template-collections)
 3. [Full catch record](#full-catch-record)
 4. [Favourites storage](#favourites-storage)
@@ -400,6 +401,24 @@ intentional no-op (kept only so `src/plugins/mongodb.js`'s composition is unifor
 
 **Retention.** Indefinite, including when every array is empty — no TTL index, no purge on vessel
 inactivity or access-loss.
+
+---
+
+### `catch-entries`
+
+**Purpose.** Derived read model for the staff Trip breakdown search (Admin UI Support F-8): one document per
+gear and catch of a record's latest submitted version, so the search never unwinds a canonical record. Rebuildable
+from the stored submission snapshots; dropping it loses no source-of-truth data.
+
+**Shape.** `_id` is `{recordId}:{gearSequence}:{catchSequence}`. Fields: `recordId`, `reference`, `gearSequence`,
+`tripEndDate`, `departureDate`, `departurePort`/`returnPort`/`adminPort` (`{ code, name }`), `vessel`
+(`{ id, name, pln, rssNumber }`), `species` (`{ id, name, faoCode }`), `gear` (`{ id, name, category }`),
+`weightKg`, `retainedWeightKg`, `belowMinimumSizeKg`, `discardedKg`, `gearMeasurements`, `statisticalRectangle`,
+`createdBy`, `createdAt`, `receivedAt`, `channel`, `retainedCatch`, `numberOfSubmissions`, `lateSubmission`,
+`amendmentReason`.
+
+**Lifecycle.** Written after each submission commits (an amendment replaces the previous version's documents and
+removes any that no longer exist). A failed write is logged and never fails the submission.
 
 ---
 
@@ -810,29 +829,34 @@ client can never probe object storage with an arbitrary, uncommitted key.
 
 ## Index and constraint catalogue
 
-| Collection                 | Index                                                                                          | Type                                | Source                                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `catch-records`            | `{ _id: 1 }`                                                                                   | Unique (MongoDB automatic)          | Not manually created                                                                           |
-| `catch-records`            | `{ catchRecordReference: 1 }`                                                                  | Unique                              | `catch-record-collection.js` (`ensureCatchRecordIndexes`)                                      |
-| `catch-records`            | `{ ownerUserId: 1, createdAt: -1, _id: 1 }`                                                    | Compound, non-unique                | `catch-record-collection.js` (`ensureCatchRecordIndexes`)                                      |
-| `catch-records`            | `{ 'trip.dateEnded': -1, catchRecordReference: 1 }`                                            | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support default staff list)                             |
-| `catch-records`            | `{ numberOfSubmissions: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                    | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
-| `catch-records`            | `{ lateSubmission: 1, numberOfSubmissions: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }` | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
-| `catch-records`            | `{ 'vessel.id': 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                            | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
-| `catch-records`            | `{ 'createdBySnapshot.userId': 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`             | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
-| `catch-records`            | `{ channel: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                                | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
-| `catch-records`            | `{ searchTrigrams: 1 }`                                                                        | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
-| `catch-records`            | `{ vesselSearchTrigrams: 1 }`                                                                  | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
-| `catch-records`            | `{ creatorSearchTrigrams: 1 }`                                                                 | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
-| `catch-records`            | `{ adminPortSearchTrigrams: 1 }`                                                               | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
-| `catch-record-history`     | `{ _id: 1 }`                                                                                   | Unique (MongoDB automatic)          | Not manually created                                                                           |
-| `catch-record-history`     | `{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }`                                   | Compound, non-unique                | `catch-history-collection.js` (`ensureCatchHistoryIndexes`)                                    |
-| `catch-record-history`     | `{ catchRecordId: 1, sequence: 1 }`                                                            | Unique, partial (`sequence` exists) | `catch-history-collection.js` (admin timeline order)                                           |
-| `catch-record-history`     | `{ catchRecordId: 1, timestamp: 1, _id: 1 }`                                                   | Compound, non-unique                | `catch-history-collection.js` (admin timeline for legacy events)                               |
-| `catch-idempotency-claims` | `{ ownerUserId: 1, operationScope: 1, idempotencyKey: 1, resourceId: 1 }`                      | Compound, **unique**                | `catch-idempotency-collection.js` (`ensureCatchIdempotencyIndexes`)                            |
-| `vessel-profiles`          | `{ _id: 1 }`                                                                                   | Unique (MongoDB automatic)          | `vessel-profile-collection.js` (`ensureVesselProfileIndexes` is an explicit no-op beyond this) |
-| `mongo-locks`              | `{ id: 1 }`                                                                                    | Non-unique                          | `src/plugins/mongodb.js`                                                                       |
-| `example-data`             | `{ id: 1 }`                                                                                    | Non-unique                          | `src/plugins/mongodb.js` (template collection)                                                 |
+| Collection                 | Index                                                                                            | Type                                | Source                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `catch-records`            | `{ _id: 1 }`                                                                                     | Unique (MongoDB automatic)          | Not manually created                                                                           |
+| `catch-records`            | `{ catchRecordReference: 1 }`                                                                    | Unique                              | `catch-record-collection.js` (`ensureCatchRecordIndexes`)                                      |
+| `catch-records`            | `{ ownerUserId: 1, createdAt: -1, _id: 1 }`                                                      | Compound, non-unique                | `catch-record-collection.js` (`ensureCatchRecordIndexes`)                                      |
+| `catch-records`            | `{ 'trip.dateEnded': -1, catchRecordReference: 1 }`                                              | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support default staff list)                             |
+| `catch-records`            | `{ numberOfSubmissions: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                      | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
+| `catch-records`            | `{ lateSubmission: 1, numberOfSubmissions: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`   | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
+| `catch-records`            | `{ 'vessel.id': 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                              | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
+| `catch-records`            | `{ 'createdBySnapshot.userId': 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`               | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
+| `catch-records`            | `{ channel: 1, 'trip.dateEnded': -1, catchRecordReference: 1 }`                                  | Compound, non-unique                | `catch-record-collection.js` (Admin UI Support)                                                |
+| `catch-records`            | `{ searchTrigrams: 1 }`                                                                          | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
+| `catch-records`            | `{ vesselSearchTrigrams: 1 }`                                                                    | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
+| `catch-records`            | `{ creatorSearchTrigrams: 1 }`                                                                   | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
+| `catch-records`            | `{ adminPortSearchTrigrams: 1 }`                                                                 | Multikey, non-unique                | `catch-record-collection.js` (Admin UI Support free-text search (multikey))                    |
+| `catch-entries`            | `{ tripEndDate: -1, reference: 1, gearSequence: 1, 'species.name': 1, _id: 1 }`                  | Compound, non-unique                | `catch-entries-collection.js` (default Trip breakdown order)                                   |
+| `catch-entries`            | `{ recordId: 1 }`                                                                                | Non-unique                          | `catch-entries-collection.js` (replace one record's entries)                                   |
+| `catch-entries`            | `{ 'vessel.id': 1 }`                                                                             | Non-unique                          | `catch-entries-collection.js`                                                                  |
+| `catch-entries`            | `{ weightKg: 1 }`                                                                                | Non-unique                          | `catch-entries-collection.js`                                                                  |
+| `catch-entries`            | `{ <facet>.code/faoCode/id: 1, <facet>.name: 1 }` for species, gear, departure/return/admin port | Compound, non-unique (five)         | `catch-entries-collection.js` (filter vocabularies)                                            |
+| `catch-record-history`     | `{ _id: 1 }`                                                                                     | Unique (MongoDB automatic)          | Not manually created                                                                           |
+| `catch-record-history`     | `{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }`                                     | Compound, non-unique                | `catch-history-collection.js` (`ensureCatchHistoryIndexes`)                                    |
+| `catch-record-history`     | `{ catchRecordId: 1, sequence: 1 }`                                                              | Unique, partial (`sequence` exists) | `catch-history-collection.js` (admin timeline order)                                           |
+| `catch-record-history`     | `{ catchRecordId: 1, timestamp: 1, _id: 1 }`                                                     | Compound, non-unique                | `catch-history-collection.js` (admin timeline for legacy events)                               |
+| `catch-idempotency-claims` | `{ ownerUserId: 1, operationScope: 1, idempotencyKey: 1, resourceId: 1 }`                        | Compound, **unique**                | `catch-idempotency-collection.js` (`ensureCatchIdempotencyIndexes`)                            |
+| `vessel-profiles`          | `{ _id: 1 }`                                                                                     | Unique (MongoDB automatic)          | `vessel-profile-collection.js` (`ensureVesselProfileIndexes` is an explicit no-op beyond this) |
+| `mongo-locks`              | `{ id: 1 }`                                                                                      | Non-unique                          | `src/plugins/mongodb.js`                                                                       |
+| `example-data`             | `{ id: 1 }`                                                                                      | Non-unique                          | `src/plugins/mongodb.js` (template collection)                                                 |
 
 No MongoDB text, wildcard, partial, sparse, or TTL index exists anywhere in the service; staff free-text search uses derived trigram arrays with ordinary multikey indexes.
 

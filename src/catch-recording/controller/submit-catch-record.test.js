@@ -72,6 +72,10 @@ function buildFakeCollection({ uniqueIndexFields } = {}) {
 
 function buildFakeDb() {
   const collections = {
+    'catch-entries': {
+      bulkWrite: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ deletedCount: 0 }))
+    },
     'catch-records': buildFakeCollection(),
     'catch-record-history': buildFakeCollection(),
     'catch-idempotency-claims': buildFakeCollection({
@@ -346,6 +350,53 @@ describe('#submitCatchRecord admin metadata', () => {
 })
 
 describe('#submitCatchRecord', () => {
+  test('Should refresh the catch entries read model after the commit', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+
+    await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore: buildFakeCatchArtifactStore(),
+      authenticationContext: authenticationContext(),
+      catchRecordId: CATCH_RECORD_ID,
+      expectedVersion: newDraftExample.version
+    })
+
+    const operations =
+      db.collections['catch-entries'].bulkWrite.mock.calls[0][0]
+    expect(operations.length).toBeGreaterThan(0)
+    expect(operations[0].replaceOne.replacement).toMatchObject({
+      recordId: CATCH_RECORD_ID,
+      numberOfSubmissions: 1
+    })
+  })
+
+  test('Should still submit, and log, when the catch entries refresh fails', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+    db.collections['catch-entries'].bulkWrite.mockRejectedValue(
+      new Error('write failed')
+    )
+    const logger = { error: vi.fn() }
+
+    const response = await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore: buildFakeCatchArtifactStore(),
+      authenticationContext: authenticationContext(),
+      catchRecordId: CATCH_RECORD_ID,
+      expectedVersion: newDraftExample.version,
+      logger
+    })
+
+    expect(response.status).toBe('SUBMITTED')
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ catchRecordId: CATCH_RECORD_ID }),
+      expect.stringContaining('refresh failed')
+    )
+  })
+
   test('Should submit an eligible never-submitted draft for the first time', async () => {
     const db = buildFakeDb()
     seedCatchRecord(db, newDraftExample)

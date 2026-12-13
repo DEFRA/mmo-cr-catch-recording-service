@@ -10,9 +10,9 @@ import {
 } from '#/catch-recording/persistence/catch-admin-persistence.js'
 import { hasStructuredFilter } from '#/catch-recording/persistence/catch-admin-query.js'
 import {
-  TRIGRAM_LENGTH,
-  normaliseSearchText
-} from '#/catch-recording/domain/admin-search-text.js'
+  assertSearchTermsAllowed,
+  assertValidDates
+} from './admin-search-guards.js'
 import { toAdminDetail, toAdminPage } from './admin-catch-record-view.js'
 
 /**
@@ -23,76 +23,12 @@ import { toAdminDetail, toAdminPage } from './admin-catch-record-view.js'
  * fisher operations; a record that has never been submitted does not exist for staff.
  */
 
-const TEXT_CRITERIA = Object.freeze(['s', 'vessel', 'createdBy', 'adminPort'])
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u
-const MONTHS_IN_YEAR = 12
-
-function invalidDateError(field) {
-  return new ApplicationError({
-    category: 'INVALID_REQUEST',
-    code: 'INVALID_DATE',
-    message: 'A date filter must be a valid calendar date (YYYY-MM-DD).',
-    details: [{ path: field, code: 'INVALID_DATE' }]
-  })
-}
-
-function searchTermTooShortError(field) {
-  return new ApplicationError({
-    category: 'INVALID_REQUEST',
-    code: 'SEARCH_TERM_TOO_SHORT',
-    message: `A search term needs at least ${TRIGRAM_LENGTH} characters unless another filter narrows the search.`,
-    details: [
-      { path: field, code: 'SEARCH_TERM_TOO_SHORT', min: TRIGRAM_LENGTH }
-    ]
-  })
-}
-
 function catchRecordNotFoundError() {
   return new ApplicationError({
     category: 'RESOURCE_NOT_FOUND',
     code: 'CATCH_RECORD_NOT_FOUND',
     message: 'The requested catch record could not be found.'
   })
-}
-
-function isRealCalendarDate(value) {
-  const match = ISO_DATE.exec(value)
-  if (!match) {
-    return false
-  }
-
-  const [year, month, day] = match.slice(1).map(Number)
-  if (month < 1 || month > MONTHS_IN_YEAR || day < 1) {
-    return false
-  }
-
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return day <= daysInMonth
-}
-
-function assertValidDates(criteria) {
-  for (const field of ['tripEndFrom', 'tripEndTo']) {
-    if (criteria[field] !== undefined && !isRealCalendarDate(criteria[field])) {
-      throw invalidDateError(field)
-    }
-  }
-}
-
-function assertSearchTermsAllowed(criteria) {
-  if (hasStructuredFilter(criteria)) {
-    return
-  }
-
-  for (const field of TEXT_CRITERIA) {
-    if (criteria[field] === undefined) {
-      continue
-    }
-
-    const length = normaliseSearchText(criteria[field]).length
-    if (length < TRIGRAM_LENGTH) {
-      throw searchTermTooShortError(field)
-    }
-  }
 }
 
 /**
@@ -107,7 +43,7 @@ export async function searchAdminCatchRecords({ db, query }) {
   const criteria = filters
 
   assertValidDates(criteria)
-  assertSearchTermsAllowed(criteria)
+  assertSearchTermsAllowed(criteria, hasStructuredFilter(criteria))
 
   const result = await searchSubmittedCatchRecords(db, {
     criteria,

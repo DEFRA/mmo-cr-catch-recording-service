@@ -264,7 +264,8 @@ async function submitCatchRecordHandler(request, h) {
     businessTimezone: config.get('businessTimezone'),
     lateSubmissionThresholdDays: config.get('lateSubmissionThresholdDays'),
     callerSnapshot: getCallerSnapshot(request),
-    correlationId: getTraceId()
+    correlationId: getTraceId(),
+    logger: request.logger
   })
 
   return h.response(response).code(HTTP_STATUS_OK)

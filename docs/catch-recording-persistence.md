@@ -617,3 +617,14 @@ filter, oldest first) page with `skip`/`limit` plus `countDocuments` on a `secon
 without a `sequence` (legacy) sort after sequenced ones in the descending staff view. Offset paging can shift
 between pages if events are appended while a client is paging; no cursor is offered. Both functions are
 read-only and use the existing history indexes.
+
+## Admin UI Support: catch entries
+
+`catch-entries-persistence.js` owns the derived `catch-entries` collection. `syncCatchEntriesForRecord`
+upserts a record's entries by deterministic `_id` and then deletes that record's entries that are no longer
+present, so it is idempotent and an amendment replaces the superseded version (a reader may briefly see a mix
+of the two versions). `searchCatchEntries` pages with `skip`/`limit` plus `countDocuments` on a
+`secondaryPreferred` read with an explicit projection; `listCatchEntryVocabulary` returns the distinct
+`{ key, name }` values of one closed set of facets (bounded by `maxTimeMS`); `findSubmittedRecordIdsForSearch`
+resolves `vessel`/`s` to at most 5,000 record ids through the catch-record search fields. Every caller value is
+used only as a value in a query, never as an operator or field name.

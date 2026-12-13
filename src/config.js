@@ -162,6 +162,12 @@ export const config = convict({
       format: Boolean,
       default: false,
       env: 'ADMIN_ROUTES_ENABLED'
+    },
+    facetCacheTtlSeconds: {
+      doc: 'How long (seconds) the in-process vocabularies behind the catch-entry species, gear type, port and admin port contains filters are cached.',
+      format: 'nat',
+      default: 300,
+      env: 'ADMIN_FACET_CACHE_TTL_SECONDS'
     }
   },
   entra: {

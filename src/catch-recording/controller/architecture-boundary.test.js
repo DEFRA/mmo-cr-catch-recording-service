@@ -15,7 +15,12 @@ const FRAMEWORK_NEUTRAL_FILES = [
   'admin-catch-records.js',
   'admin-catch-record-view.js',
   'admin-catch-record-submissions.js',
-  'admin-catch-record-history.js'
+  'admin-catch-record-history.js',
+  'admin-catch-entries.js',
+  'admin-catch-entry-vocabulary.js',
+  'admin-search-guards.js',
+  'catch-entry-builder.js',
+  'catch-entry-refresh.js'
 ]
 
 describe('#architecture-boundary (controller authentication)', () => {

@@ -3,6 +3,7 @@ import { LockManager } from 'mongo-locks'
 
 import { ensureCatchRecordIndexes } from '#/catch-recording/persistence/catch-persistence.js'
 import { ensureCatchHistoryIndexes } from '#/catch-recording/persistence/catch-history-persistence.js'
+import { ensureCatchEntryIndexes } from '#/catch-recording/persistence/catch-entries-collection.js'
 import { ensureCatchIdempotencyIndexes } from '#/catch-recording/persistence/catch-idempotency-persistence.js'
 import { ensureVesselProfileIndexes } from '#/catch-recording/persistence/vessel-profile-persistence.js'
 
@@ -51,6 +52,7 @@ async function createIndexes(db) {
 
   await ensureCatchRecordIndexes(db)
   await ensureCatchHistoryIndexes(db)
+  await ensureCatchEntryIndexes(db)
   await ensureCatchIdempotencyIndexes(db)
   await ensureVesselProfileIndexes(db)
 }

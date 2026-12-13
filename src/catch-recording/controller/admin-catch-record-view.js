@@ -12,7 +12,7 @@ export const ORIGINAL_SUBMISSION_NUMBER = 1
 /** Weights are recorded to at most 3 decimal places; rounding removes binary floating-point noise. */
 const WEIGHT_ROUNDING_FACTOR = 1000
 
-function toVesselView(vessel) {
+export function toVesselView(vessel) {
   return {
     id: vessel?.id ?? null,
     name: vessel?.nameSnapshot ?? null,
@@ -28,7 +28,7 @@ function toVesselView(vessel) {
   }
 }
 
-function toCreatedByView(createdBySnapshot) {
+export function toCreatedByView(createdBySnapshot) {
   return createdBySnapshot
     ? {
         userId: createdBySnapshot.userId ?? null,
@@ -126,7 +126,7 @@ function toCatchView(entry) {
   }
 }
 
-function toGearView(association, index) {
+export function toGearView(association, index) {
   return {
     sequence: index + 1,
     gear: {

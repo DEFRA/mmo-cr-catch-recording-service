@@ -159,6 +159,13 @@ When `ADMIN_ROUTES_ENABLED` is `true`, staff holding `catch-record.admin.read` c
 (`GET /v1/admin/catch-records`) and read one submission (`GET /v1/admin/catch-records/{reference}`). See
 [`docs/api-endpoints.md`](./docs/api-endpoints.md) and [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
 
+### Admin catch entries (Trip breakdown)
+
+`GET /v1/admin/catch-entries` (`catch-record.admin.read-breakdown`) searches a derived `catch-entries` read model:
+one row per gear and catch of each record's latest submitted version, refreshed on every submission (a failed
+refresh is logged and never fails the submission). `ADMIN_FACET_CACHE_TTL_SECONDS` (default `300`) is how long the
+species, gear, port and admin port vocabularies behind the contains filters are cached in each process.
+
 ### Admin submissions, artifacts and history
 
 Staff can list a record's submission versions (`.../{reference}/submissions`, `catch-record.admin.read`),

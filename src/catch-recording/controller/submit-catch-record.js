@@ -39,6 +39,7 @@ import {
   buildCommitMetadata
 } from './submission-metadata.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+import { refreshCatchEntries } from './catch-entry-refresh.js'
 
 /**
  * Step 34/38: the `CatchSubmission` idempotent submission use case (`POST
@@ -523,6 +524,7 @@ async function finaliseSubmission({
  * @param {number|null} [input.lateSubmissionThresholdDays] configured late threshold; unset = never late
  * @param {object} [input.callerSnapshot] trusted caller facts for the submitting-actor snapshot
  * @param {string} [input.correlationId]
+ * @param {{ error: Function }} [input.logger] logs a failed (non-fatal) catch-entry read-model refresh
  * @returns {Promise<object>} The approved submission response.
  */
 export async function submitCatchRecord({
@@ -537,7 +539,8 @@ export async function submitCatchRecord({
   businessTimezone = 'Europe/London',
   lateSubmissionThresholdDays = null,
   callerSnapshot,
-  correlationId
+  correlationId,
+  logger
 }) {
   const ownerUserId = authenticationContext?.userId
   const target = { db, ownerUserId, catchRecordId, expectedVersion }
@@ -589,6 +592,15 @@ export async function submitCatchRecord({
       callerSnapshot,
       vesselId: catchRecord.vessel?.id
     })
+  })
+
+  // Derived read model: a failure is logged and never fails the committed submission
+  await refreshCatchEntries({
+    db,
+    recordId: catchRecordId,
+    reference: catchRecord.catchRecordReference,
+    snapshot,
+    logger
   })
 
   return finaliseSubmission({

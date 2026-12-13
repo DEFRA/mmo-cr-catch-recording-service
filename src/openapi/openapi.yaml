@@ -8,7 +8,7 @@ info:
     client services. Describes the Catch Record lifecycle (draft creation, section saves, complete
     replacement, submission, edit-start, abandonment), queries (listing, retrieval,
     history, submission artifacts), vessel favourites and vessel-owned skippers, and the platform
-    health check. Staff-only read APIs for the MMO Admin UI (search, detail, submission versions and artifacts, and history) live under
+    health check. Staff-only read APIs for the MMO Admin UI (search, detail, submission versions and artifacts, history, and the catch-entry "Trip breakdown" search) live under
     `/v1/admin`; they are registered only when `ADMIN_ROUTES_ENABLED` is true and require the staff
     `catch-record.admin.read` capability.
 
@@ -796,6 +796,99 @@ paths:
         "401": { $ref: "#/components/responses/UnauthorizedError" }
         "403": { $ref: "#/components/responses/ForbiddenError" }
 
+  /v1/admin/catch-entries:
+    get:
+      operationId: adminSearchCatchEntries
+      tags: [Admin]
+      summary: Search catch entries - the Trip breakdown (staff)
+      description: >-
+        One row per gear and catch of the latest submitted version of every record, from the derived
+        `catch-entries` read model (an amendment replaces the superseded version's rows). Requires
+        `catch-record.admin.read-breakdown`. `species`, `gearType`, `port` and `adminPort` match as a
+        case-insensitive, punctuation-insensitive "contains" on the name or code (`port` matches the
+        departure OR the return port); `vessel` and `s` match through the record search fields. A
+        `vessel` or `s` term under 3 characters is accepted only with a `tripEndFrom`/`tripEndTo` range
+        (`SEARCH_TERM_TOO_SHORT`). A text filter that matches more than 5,000 values or records is
+        `400 FILTER_TOO_BROAD`; one that matches nothing returns an empty page. Rows sort by the chosen
+        key, then reference, gear sequence, species name and id. Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status of the record.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: species
+          in: query
+          description: Species name or FAO code text.
+          schema: { type: string, maxLength: 64 }
+        - name: gearType
+          in: query
+          description: Gear name text.
+          schema: { type: string, maxLength: 64 }
+        - name: port
+          in: query
+          description: Departure or return port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: weightMin
+          in: query
+          description: Inclusive lower bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: weightMax
+          in: query
+          description: Inclusive upper bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default `-tripEndDate`), `reference`, `vesselName`, `species`,
+            `gearType`, `weightKg`; prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - species
+              - gearType
+              - weightKg
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -species
+              - -gearType
+              - -weightKg
+            default: -tripEndDate
+      responses:
+        "200":
+          description: A page of catch entries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCatchEntryPage" }
+        "400": { $ref: "#/components/responses/BadRequestError" }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+
   /v1/admin/catch-records/{reference}:
     get:
       operationId: adminGetCatchRecord
@@ -1086,7 +1179,8 @@ components:
       type: object
       description: >-
         The one safe public error shape produced by the service's central error boundary. The admin
-        search endpoints add the `400` codes `INVALID_DATE` and `SEARCH_TERM_TOO_SHORT`, and the admin
+        search endpoints add the `400` codes `INVALID_DATE` and `SEARCH_TERM_TOO_SHORT` (and the catch-entry
+        search `FILTER_TOO_BROAD`), and the admin
         detail endpoint answers `404 CATCH_RECORD_NOT_FOUND`; the admin artifact downloads answer
         `404 ARTIFACT_NOT_AVAILABLE` when the stored artifact does not exist.
       required: [statusCode, code, message]
@@ -1717,6 +1811,77 @@ components:
             items:
               type: array
               items: { $ref: "#/components/schemas/AdminCatchRecordSummary" }
+
+    AdminCatchEntry:
+      type: object
+      description: One gear and catch of a trip, from the latest submitted version of its record.
+      properties:
+        tripEndDate: { type: [string, "null"], format: date }
+        reference: { type: string }
+        vessel:
+          type: [object, "null"]
+          properties:
+            id: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+            pln: { type: [string, "null"] }
+            rssNumber: { type: [string, "null"] }
+        departureDate: { type: [string, "null"], format: date }
+        departurePort: { $ref: "#/components/schemas/AdminCatchEntryPort" }
+        returnPort: { $ref: "#/components/schemas/AdminCatchEntryPort" }
+        adminPort: { $ref: "#/components/schemas/AdminCatchEntryPort" }
+        species:
+          type: [object, "null"]
+          properties:
+            id: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+            faoCode: { type: [string, "null"] }
+        gear:
+          type: [object, "null"]
+          properties:
+            id: { type: [string, "null"] }
+            name: { type: [string, "null"] }
+            category:
+              type: [string, "null"]
+              description: Always null until a gear category snapshot is stored.
+        weightKg:
+          type: [number, "null"]
+          description: The sum of the recorded retained, below-minimum-size and discarded weights.
+        retainedWeightKg: { type: [number, "null"] }
+        belowMinimumSizeKg: { type: [number, "null"] }
+        discardedKg: { type: [number, "null"] }
+        gearMeasurements:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: [string, "null"] }
+              label: { type: [string, "null"] }
+              value: {}
+              unit: { type: [string, "null"] }
+        statisticalRectangle: { type: [string, "null"] }
+        createdBy: { oneOf: [{ $ref: "#/components/schemas/CreatedBy" }, { type: "null" }] }
+        createdAt: { type: [string, "null"], format: date-time }
+        receivedAt: { type: [string, "null"], format: date-time }
+        channel: { oneOf: [{ $ref: "#/components/schemas/Channel" }, { type: "null" }] }
+        retainedCatch: { type: [boolean, "null"] }
+        displayStatus: { $ref: "#/components/schemas/AdminDisplayStatus" }
+        lateSubmission: { type: boolean }
+        amendmentReason: { type: [string, "null"] }
+
+    AdminCatchEntryPort:
+      type: [object, "null"]
+      properties:
+        code: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+
+    AdminCatchEntryPage:
+      allOf:
+        - $ref: "#/components/schemas/Pagination"
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/AdminCatchEntry" }
 
     AdminSubmission:
       type: object
