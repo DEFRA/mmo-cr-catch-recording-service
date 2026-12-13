@@ -286,6 +286,45 @@ async function persistNewDraft({
   return { created, id }
 }
 
+/** Starts the optional idempotency claim and, on a replay of a stored draft, returns its response. */
+async function claimDraftCreation({
+  db,
+  ownerUserId,
+  idempotencyKey,
+  vesselId,
+  catchRecordReference,
+  requestedChannel
+}) {
+  if (!idempotencyKey) {
+    return { idempotency: undefined, replayResponse: undefined }
+  }
+
+  const idempotency = await startIdempotencyClaim({
+    db,
+    ownerUserId,
+    idempotencyKey,
+    vesselId,
+    catchRecordReference,
+    requestedChannel
+  })
+
+  if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
+    const existing = await findCatchRecordByIdForOwner(db, {
+      id: idempotency.claim.result.id,
+      ownerUserId
+    })
+
+    if (existing) {
+      return {
+        idempotency,
+        replayResponse: buildStandardSaveResponse(existing)
+      }
+    }
+  }
+
+  return { idempotency, replayResponse: undefined }
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -334,27 +373,16 @@ export async function createDraftCatchRecord({
 
   const ownerUserId = authenticationContext?.userId
 
-  let idempotency
-  if (idempotencyKey) {
-    idempotency = await startIdempotencyClaim({
-      db,
-      ownerUserId,
-      idempotencyKey,
-      vesselId,
-      catchRecordReference: suppliedCatchRecordReference,
-      requestedChannel
-    })
-
-    if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
-      const existing = await findCatchRecordByIdForOwner(db, {
-        id: idempotency.claim.result.id,
-        ownerUserId
-      })
-
-      if (existing) {
-        return buildStandardSaveResponse(existing)
-      }
-    }
+  const { idempotency, replayResponse } = await claimDraftCreation({
+    db,
+    ownerUserId,
+    idempotencyKey,
+    vesselId,
+    catchRecordReference: suppliedCatchRecordReference,
+    requestedChannel
+  })
+  if (replayResponse) {
+    return replayResponse
   }
 
   const vessel = await resolveAuthorisedVessel({
