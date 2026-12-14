@@ -334,7 +334,7 @@ docker compose up --build -d
 Mock AWS resources can be created when Floci starts up by editing the scripts in `./compose/floci/start.d/`.
 MongoDB records can also be created when Mongo starts by editing the scripts in `./compose/mongo/`.
 
-See [`docs/running-locally-with-docker-compose.md`](./docs/running-locally-with-docker-compose.md) for a
+See [`docs/manual-testing-guide.md`](./docs/manual-testing-guide.md) for a
 complete walkthrough of starting the service this way and testing it manually with `curl`.
 
 ### Dependabot
