@@ -1926,7 +1926,7 @@ components:
           description: >-
             A single nested object for `trip`/`pairFishing`, or an array of objects for the
             collection-valued sections `gears`/`speciesNotLanded`. Business shape per section is
-            documented in `docs/canonical-catch-record.md` and `docs/running-locally-with-docker-compose.md`.
+            documented in `docs/canonical-catch-record.md` and `docs/manual-testing-guide.md`.
           oneOf:
             - type: object
               additionalProperties: true

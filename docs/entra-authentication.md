@@ -751,16 +751,16 @@ Status totals: 14 Conformant, 4 Partially Conformant (AU-3, CA-2, EM-2, OB-2), 1
 
 ### Documentation inventory
 
-| Topic                                             | Where documented                                                                                                                                                                 |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entra and authorization configuration, env vars   | this section, [configuration-decisions.md](./configuration-decisions.md), `.env.sample`, README                                                                                  |
-| OIDC metadata, JWKS, rollover, token validation   | Steps 02-03 sections above                                                                                                                                                       |
-| Stable identifier, user context                   | Step 04                                                                                                                                                                          |
-| User Profile Service, response validation, caches | Steps 05-08                                                                                                                                                                      |
-| Capabilities, endpoint mapping, composition       | Steps 09-11 and [catch-recording-authorisation.md](./catch-recording-authorisation.md)                                                                                           |
-| `401`/`403`/`503`, correlation, logs, metrics     | Steps 12-13, OpenAPI, [error-handling.md](./error-handling.md)                                                                                                                   |
-| Legacy removal, test strategy                     | Steps 14-15                                                                                                                                                                      |
-| Runbook, local development                        | below and [catch-recording-operational-runbook.md](./catch-recording-operational-runbook.md), [running-locally-with-docker-compose.md](./running-locally-with-docker-compose.md) |
+| Topic                                             | Where documented                                                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entra and authorization configuration, env vars   | this section, [configuration-decisions.md](./configuration-decisions.md), `.env.sample`, README                                                    |
+| OIDC metadata, JWKS, rollover, token validation   | Steps 02-03 sections above                                                                                                                         |
+| Stable identifier, user context                   | Step 04                                                                                                                                            |
+| User Profile Service, response validation, caches | Steps 05-08                                                                                                                                        |
+| Capabilities, endpoint mapping, composition       | Steps 09-11 and [catch-recording-authorisation.md](./catch-recording-authorisation.md)                                                             |
+| `401`/`403`/`503`, correlation, logs, metrics     | Steps 12-13, OpenAPI, [error-handling.md](./error-handling.md)                                                                                     |
+| Legacy removal, test strategy                     | Steps 14-15                                                                                                                                        |
+| Runbook, local development                        | below and [catch-recording-operational-runbook.md](./catch-recording-operational-runbook.md), [manual-testing-guide.md](./manual-testing-guide.md) |
 
 Stale statements about the Authentication Service in the OpenAPI security-scheme description,
 `catch-recording-data-schema.md`, `catch-recording-authorisation.md` and the runbook were corrected in this
