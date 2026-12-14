@@ -1,5 +1,7 @@
 import { safeLog } from '#/common/helpers/logging/safe-log.js'
 import { isAuthenticatedUserContext } from '#/authentication/entra/authenticated-user-context.js'
+import { CallerKind } from '#/authentication/entra/entra-tenants.js'
+import { isAdminCapabilityId } from './admin-capability-ids.js'
 import { isValidIdentifier } from './authorization-response-validator.js'
 import { UserProfileOutcome } from './user-profile-client.js'
 import { SnapshotState } from './role-definitions-cache.js'
@@ -16,7 +18,8 @@ export const DenialReason = Object.freeze({
   NO_ASSIGNED_ROLES: 'NO_ASSIGNED_ROLES',
   ALL_ASSIGNED_ROLES_UNKNOWN: 'ALL_ASSIGNED_ROLES_UNKNOWN',
   CAPABILITY_NOT_GRANTED: 'CAPABILITY_NOT_GRANTED',
-  REQUIRED_CAPABILITY_UNKNOWN: 'REQUIRED_CAPABILITY_UNKNOWN'
+  REQUIRED_CAPABILITY_UNKNOWN: 'REQUIRED_CAPABILITY_UNKNOWN',
+  CALLER_KIND_NOT_PERMITTED: 'CALLER_KIND_NOT_PERMITTED'
 })
 
 /** Authorization could not be evaluated: never a denial, never an allow. */
@@ -135,9 +138,11 @@ function unavailableForDefinitions(failure) {
 const DECISION_EVENT = 'authorization.decision'
 
 function collectGrants(roleIds, capabilitiesByRole, capabilityId) {
-  // Assigned roles are `[vessel]--[role]`: the role's capabilities apply to that vessel only
+  // Assigned roles are `[vessel]--[role]`: the role's capabilities apply to that vessel only (for staff the
+  // vessel part is a placeholder that evaluate() ignores)
   let unknownRoleCount = 0
   const grantingVesselIds = new Set()
+  const grantingRoles = []
   for (const assignedRoleId of roleIds) {
     const scoped = parseVesselScopedRole(assignedRoleId)
     const capabilities = scoped && capabilitiesByRole.get(scoped.roleId)
@@ -145,15 +150,22 @@ function collectGrants(roleIds, capabilitiesByRole, capabilityId) {
       unknownRoleCount += 1
     } else if (capabilities.has(capabilityId)) {
       grantingVesselIds.add(scoped.vesselId)
+      grantingRoles.push(scoped)
     } else {
       // a known role that does not grant this capability neither grants nor counts as unknown
     }
   }
 
-  return { unknownRoleCount, grantingVesselIds }
+  return { unknownRoleCount, grantingVesselIds, grantingRoles }
 }
 
-function evaluate(roleIds, snapshot, { capabilityId, vesselId }, context) {
+function evaluate(
+  roleIds,
+  snapshot,
+  { capabilityId, vesselId, isStaff },
+  context,
+  principal
+) {
   const { capabilitiesByRole, knownCapabilities } = indexOf(snapshot)
   const base = {
     capability: capabilityId,
@@ -169,11 +181,26 @@ function evaluate(roleIds, snapshot, { capabilityId, vesselId }, context) {
     })
   }
 
-  const { unknownRoleCount, grantingVesselIds } = collectGrants(
+  const { unknownRoleCount, grantingVesselIds, grantingRoles } = collectGrants(
     roleIds,
     capabilitiesByRole,
     capabilityId
   )
+  if (isStaff) {
+    // Staff are never vessel or owner scoped: any role granting the admin capability allows it, and the
+    // decision deliberately carries no vessel list
+    return grantingVesselIds.size > 0
+      ? Object.freeze({
+          outcome: AuthorizationOutcome.ALLOWED,
+          ...base,
+          callerKind: CallerKind.STAFF,
+          grantedVesselIds: Object.freeze([]),
+          unknownRoleCount,
+          ...principalFields(principal)
+        })
+      : deniedForRoles(roleIds, unknownRoleCount, base)
+  }
+
   const granted =
     vesselId === undefined
       ? grantingVesselIds.size > 0
@@ -182,13 +209,28 @@ function evaluate(roleIds, snapshot, { capabilityId, vesselId }, context) {
     return Object.freeze({
       outcome: AuthorizationOutcome.ALLOWED,
       ...base,
+      callerKind: CallerKind.USER,
       grantedVesselIds: Object.freeze(
         vesselId === undefined ? [...grantingVesselIds] : [vesselId]
       ),
-      unknownRoleCount
+      unknownRoleCount,
+      // the granting `[vessel]--[role]` assignments, so a caller can snapshot its own role for a vessel
+      grantedRoles: Object.freeze(
+        grantingRoles.map((role) => Object.freeze({ ...role }))
+      ),
+      ...principalFields(principal)
     })
   }
 
+  return deniedForRoles(roleIds, unknownRoleCount, base)
+}
+
+/** The optional display snapshot of the caller (never an authority); omitted when not published. */
+function principalFields(principal) {
+  return principal ? { principal } : {}
+}
+
+function deniedForRoles(roleIds, unknownRoleCount, base) {
   return Object.freeze({
     outcome: AuthorizationOutcome.DENIED,
     reason:
@@ -218,6 +260,17 @@ async function decide(
   }
   if (!hasValidRequest(capability, vesselId)) {
     return unavailable(UnavailableReason.INVALID_REQUIRED_CAPABILITY)
+  }
+
+  // Staff capabilities are only for staff callers and fisher capabilities only for fisher callers, so
+  // neither kind can reach the other's operations through any role assignment
+  const isStaff = user.kind === CallerKind.STAFF
+  if (isAdminCapabilityId(capability.capabilityId) !== isStaff) {
+    return Object.freeze({
+      outcome: AuthorizationOutcome.DENIED,
+      reason: DenialReason.CALLER_KIND_NOT_PERMITTED,
+      capability: capability.capabilityId
+    })
   }
 
   const userRoles = await userRoleCache.getUserRoles(user, {
@@ -250,12 +303,13 @@ async function decide(
   return evaluate(
     userRoles.value.roleIds,
     definitions.snapshot,
-    { capabilityId, vesselId },
+    { capabilityId, vesselId, isStaff },
     {
       userRoleCacheState,
       roleDefinitionsCacheState: definitions.cacheState,
       staleDefinitionsUsed: definitions.freshness === SnapshotState.STALE
-    }
+    },
+    userRoles.value.principal
   )
 }
 
@@ -270,6 +324,7 @@ function logDecision(logger, decision, correlationId, durationMs) {
     roleDefinitionsCacheState: decision.roleDefinitionsCacheState,
     staleDefinitionsUsed: decision.staleDefinitionsUsed,
     unknownRoleCount: decision.unknownRoleCount,
+    callerKind: decision.callerKind,
     correlationId,
     durationMs
   }
@@ -312,7 +367,7 @@ export function createCapabilityAuthorizer({
   const caches = { userRoleCache, roleDefinitionsCache }
 
   /**
-   * @param {Readonly<{ userId: string }>} user the trusted Step 04 authenticated-user context
+   * @param {Readonly<{ userId: string, kind: 'user' | 'staff' }>} user the trusted authenticated-user context
    * @param {Readonly<{ capabilityId: string }>} capability from `createRequiredCapability`
    * @param {{ vesselId?: string, correlationId?: string, signal?: AbortSignal }} [options] `vesselId`
    *   restricts the check to roles assigned for that exact vessel; without it any vessel suffices and the

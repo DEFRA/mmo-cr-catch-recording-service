@@ -5,6 +5,7 @@ import {
   resolvePublicArtifactType
 } from '#/catch-recording/artifact/artifact-keys.js'
 import { retrieveCommittedArtifact } from '#/catch-recording/artifact/catch-artifact.js'
+import { STAFF_ACTOR_FISHER_LABEL } from '#/catch-recording/domain/history-presentation.js'
 import { findCatchRecordByIdForOwner } from '#/catch-recording/persistence/catch-persistence.js'
 
 /**
@@ -50,7 +51,52 @@ function artifactNotCommittedError() {
   })
 }
 
-function buildSafeFilename({ catchRecordReference, submissionNumber, type }) {
+/**
+ * The owner's copy of a JSON snapshot never carries a staff member's identity (Admin UI Support F-5.4): a
+ * staff amendment's `amendedBy` is replaced by the `MMO staff` label. Any other snapshot is returned
+ * byte-for-byte; the stored object is never changed and staff keep the full snapshot.
+ *
+ * @param {Buffer} body the stored JSON snapshot
+ * @returns {Buffer}
+ */
+function withoutStaffIdentity(body) {
+  let snapshot
+  try {
+    snapshot = JSON.parse(body.toString('utf8'))
+  } catch {
+    return body
+  }
+
+  if (snapshot?.amendment?.amendedBy?.kind !== 'staff') {
+    return body
+  }
+
+  return Buffer.from(
+    JSON.stringify(
+      {
+        ...snapshot,
+        amendment: {
+          ...snapshot.amendment,
+          amendedBy: {
+            kind: 'staff',
+            id: null,
+            displayName: STAFF_ACTOR_FISHER_LABEL,
+            role: null
+          }
+        }
+      },
+      null,
+      2
+    ),
+    'utf8'
+  )
+}
+
+export function buildSafeFilename({
+  catchRecordReference,
+  submissionNumber,
+  type
+}) {
   const safeReference = catchRecordReference.replace(
     UNSAFE_FILENAME_CHARACTERS,
     ''
@@ -110,10 +156,13 @@ export async function retrieveSubmissionArtifact({
     type
   })
 
+  const ownerBody =
+    type === ARTIFACT_TYPES.JSON_SNAPSHOT ? withoutStaffIdentity(body) : body
+
   return Object.freeze({
-    body,
+    body: ownerBody,
     contentType: contentTypeForArtifactType(type),
-    contentLength: body.length,
+    contentLength: ownerBody.length,
     filename: buildSafeFilename({
       catchRecordReference: catchRecord.catchRecordReference,
       submissionNumber,

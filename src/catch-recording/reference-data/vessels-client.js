@@ -58,6 +58,31 @@ function hasValidVesselFields(body) {
  * @returns {{ id: string, name: string, namePln: string|null, identifiers: object, lengthOverallMetres:
  *   number, status: string, activeFrom: string, activeTo: string|null } | null}
  */
+const MAX_PORT_CODE_LENGTH = 20
+
+/**
+ * Admin-only vessel facts (Admin UI Support F-2.2). Both are optional upstream and read leniently: a
+ * missing or malformed value becomes `null` and never rejects an otherwise valid vessel.
+ */
+function readAdministration(value) {
+  return isNonEmptyString(value) ? value.trim().slice(0, 100) : null
+}
+
+function readAdminPort(value) {
+  if (
+    isPlainObject(value) &&
+    isNonEmptyString(value.code) &&
+    isNonEmptyString(value.name)
+  ) {
+    return Object.freeze({
+      code: value.code.trim().slice(0, MAX_PORT_CODE_LENGTH),
+      name: value.name.trim().slice(0, 100)
+    })
+  }
+
+  return null
+}
+
 function validateVesselResponse(body) {
   if (!isPlainObject(body)) {
     return null
@@ -82,6 +107,8 @@ function validateVesselResponse(body) {
     activeFrom,
     activeTo
   } = normalised
+  const administration = readAdministration(normalised.administration)
+  const adminPort = readAdminPort(normalised.adminPort)
 
   return Object.freeze({
     id,
@@ -98,7 +125,9 @@ function validateVesselResponse(body) {
     lengthOverallMetres,
     status,
     activeFrom,
-    activeTo
+    activeTo,
+    administration,
+    adminPort
   })
 }
 

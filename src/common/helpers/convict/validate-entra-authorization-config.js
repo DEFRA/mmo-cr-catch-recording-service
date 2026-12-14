@@ -1,3 +1,10 @@
+import {
+  isTenantConfigured,
+  isTenantUnset,
+  readStaffTenantConfig,
+  readUserTenantConfig
+} from '#/authentication/entra/entra-tenants.js'
+
 export const USER_ID_PLACEHOLDER = '{entraObjectId}'
 export const SUPPORTED_SIGNING_ALGORITHMS = Object.freeze(['RS256'])
 
@@ -10,6 +17,12 @@ const ENTRA_TRUST_BOUNDARY_FIELDS = [
   'issuer',
   'audience',
   'oidcMetadataUrl',
+  'userIssuer',
+  'userAudience',
+  'userOidcMetadataUrl',
+  'staffIssuer',
+  'staffAudience',
+  'staffOidcMetadataUrl',
   'userIdClaim',
   'metadataRefreshIntervalSeconds',
   'minimumRefreshIntervalSeconds',
@@ -105,14 +118,51 @@ function checkAllowedAlgorithms(errors, value) {
   }
 }
 
-function checkEntra(errors, entra, { allowHttp }) {
-  if (checkTrimmedText(errors, 'entra.issuer', entra.issuer)) {
-    checkUrl(errors, 'entra.issuer', entra.issuer, { allowHttp })
+const USER_TENANT_NAMES = {
+  issuer: 'entra.issuer',
+  audience: 'entra.audience',
+  oidcMetadataUrl: 'entra.oidcMetadataUrl'
+}
+const STAFF_TENANT_NAMES = {
+  issuer: 'entra.staffIssuer',
+  audience: 'entra.staffAudience',
+  oidcMetadataUrl: 'entra.staffOidcMetadataUrl'
+}
+
+function checkTenant(errors, names, tenant, { allowHttp }) {
+  if (checkTrimmedText(errors, names.issuer, tenant.issuer)) {
+    checkUrl(errors, names.issuer, tenant.issuer, { allowHttp })
   }
-  checkTrimmedText(errors, 'entra.audience', entra.audience)
-  checkUrl(errors, 'entra.oidcMetadataUrl', entra.oidcMetadataUrl, {
+  checkTrimmedText(errors, names.audience, tenant.audience)
+  checkUrl(errors, names.oidcMetadataUrl, tenant.oidcMetadataUrl, {
     allowHttp
   })
+}
+
+// The staff tenant is optional but never partial, and the two tenants must never share an issuer, so a
+// token can only ever belong to one kind (ADR 0002). Messages name settings, never their values.
+function checkStaffTenant(errors, user, staff, { allowHttp }) {
+  if (isTenantUnset(staff)) {
+    return
+  }
+
+  if (!isTenantConfigured(staff)) {
+    errors.push(
+      'entra.staffIssuer, entra.staffAudience and entra.staffOidcMetadataUrl (ENTRA_STAFF_*) must be all set or all unset'
+    )
+    return
+  }
+
+  checkTenant(errors, STAFF_TENANT_NAMES, staff, { allowHttp })
+  if (staff.issuer === user.issuer) {
+    errors.push('entra.staffIssuer must differ from the user tenant issuer')
+  }
+}
+
+function checkEntra(errors, entra, { allowHttp }) {
+  const user = readUserTenantConfig(entra)
+  checkTenant(errors, USER_TENANT_NAMES, user, { allowHttp })
+  checkStaffTenant(errors, user, readStaffTenantConfig(entra), { allowHttp })
 
   if (
     !isNonEmptyString(entra.userIdClaim) ||

@@ -9,6 +9,14 @@
  * kebab-case collection-naming convention (`'mongo-locks'`, `'example-data'` in
  * `src/plugins/mongodb.js`).
  */
+/** The four multikey trigram arrays written at submission (see `admin-search-text.js`). */
+export const ADMIN_SEARCH_TRIGRAM_FIELDS = Object.freeze([
+  'searchTrigrams',
+  'vesselSearchTrigrams',
+  'creatorSearchTrigrams',
+  'adminPortSearchTrigrams'
+])
+
 export const CATCH_RECORD_COLLECTION = 'catch-records'
 
 /**
@@ -46,4 +54,45 @@ export async function ensureCatchRecordIndexes(db) {
 
   await collection.createIndex({ catchRecordReference: 1 }, { unique: true })
   await collection.createIndex({ ownerUserId: 1, createdAt: -1, _id: 1 })
+
+  // Admin UI Support (additive): the staff list sorts and filters by trip end date, so every index ends in
+  // `trip.dateEnded` (descending) and the default list is covered without an in-memory sort. Each ends in
+  // `catchRecordReference`, the deterministic tie-breaker of every admin sort, so a page is stable and
+  // index-ordered. `numberOfSubmissions >= 1` (submitted at least once) is a range, so the structured
+  // indexes below carry the equality fields first.
+  await collection.createIndex({
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+  await collection.createIndex({
+    numberOfSubmissions: 1,
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+  await collection.createIndex({
+    lateSubmission: 1,
+    numberOfSubmissions: 1,
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+  await collection.createIndex({
+    'vessel.id': 1,
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+  await collection.createIndex({
+    'createdBySnapshot.userId': 1,
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+  await collection.createIndex({
+    channel: 1,
+    'trip.dateEnded': -1,
+    catchRecordReference: 1
+  })
+
+  // Multikey trigram indexes backing index-assisted contains search (F-3.6): no regex collection scan.
+  for (const field of ADMIN_SEARCH_TRIGRAM_FIELDS) {
+    await collection.createIndex({ [field]: 1 })
+  }
 }

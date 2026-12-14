@@ -2,13 +2,15 @@ openapi: 3.1.0
 
 info:
   title: MMO Catch Recording — Catch Recording Service API
-  version: "1.0.0"
+  version: '1.1.0'
   description: >-
     The JSON API exposed by the MMO Catch Recording Catch Recording Service to other Catch Recording
     client services. Describes the Catch Record lifecycle (draft creation, section saves, complete
     replacement, submission, edit-start, abandonment), queries (listing, retrieval,
     history, submission artifacts), vessel favourites and vessel-owned skippers, and the platform
-    health check.
+    health check. Staff-only read APIs for the MMO Admin UI (search, detail, submission versions and artifacts, history, and the catch-entry "Trip breakdown" search) live under
+    `/v1/admin`; they are registered only when `ADMIN_ROUTES_ENABLED` is true and require the staff
+    `catch-record.admin.read` capability.
 
     This contract documents the service exactly as implemented. It is maintained manually alongside
     route changes — see `src/openapi/README.md` for how to validate and update it. The companion
@@ -35,6 +37,10 @@ tags:
     description: Vessel-scoped favourite gears, species, and ports.
   - name: Vessel Skippers
     description: Vessel-owned skipper records.
+  - name: Admin
+    description: >-
+      Staff-only read APIs for the MMO Admin UI. Cross-owner, never mutating, and never exposing drafts
+      that have not been submitted at least once.
 
 paths:
   /health:
@@ -46,7 +52,7 @@ paths:
         Fast, dependency-free liveness/readiness probe used by the platform. Always unauthenticated.
       security: []
       responses:
-        "200":
+        '200':
           description: The service is up.
           content:
             application/json:
@@ -71,13 +77,13 @@ paths:
         and no documented error response is reachable.
       security: []
       responses:
-        "200":
+        '200':
           description: An array of example documents.
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/ExampleEntity" }
+                items: { $ref: '#/components/schemas/ExampleEntity' }
 
   /example/{exampleId}:
     get:
@@ -91,16 +97,16 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        "200":
+        '200':
           description: The example document.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ExampleEntity" }
-        "404":
+              schema: { $ref: '#/components/schemas/ExampleEntity' }
+        '404':
           description: No example document exists for the supplied id.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /v1/catch-records:
     get:
@@ -109,54 +115,61 @@ paths:
       summary: List the caller's own Catch Records
       description: Owner-scoped, bounded listing, newest first.
       parameters:
-        - $ref: "#/components/parameters/ListLimit"
+        - $ref: '#/components/parameters/ListLimit'
         - name: status
           in: query
           required: false
           description: Optional persisted-status filter.
-          schema: { $ref: "#/components/schemas/PersistedStatus" }
+          schema: { $ref: '#/components/schemas/PersistedStatus' }
       responses:
-        "200":
+        '200':
           description: The owner's bounded Catch Record listing.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CatchRecordListResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
+              schema: { $ref: '#/components/schemas/CatchRecordListResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
     post:
       operationId: createDraftCatchRecord
       tags: [Catch Records]
       summary: Create the first persistent DRAFT Catch Record for a vessel
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CreateDraftCatchRecordPayload" }
+            schema:
+              { $ref: '#/components/schemas/CreateDraftCatchRecordPayload' }
       responses:
-        "201":
+        '201':
           description: The newly created DRAFT Catch Record's standard save response.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StandardSaveResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "409":
+              schema: { $ref: '#/components/schemas/StandardSaveResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '409':
           description: >-
             A client-supplied `catchRecordReference` already exists (`DUPLICATE_RESOURCE`), or the
             same `Idempotency-Key` was already used with a different request (`IDEMPOTENCY_CONFLICT`).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422':
+          description: >-
+            The request was well-formed but failed a business validation rule, including
+            `CHANNEL_NOT_PERMITTED` when the requested channel is not allowed for the calling client.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
 
   /v1/catch-records/{catchRecordId}:
     parameters:
-      - $ref: "#/components/parameters/CatchRecordIdPath"
+      - $ref: '#/components/parameters/CatchRecordIdPath'
     get:
       operationId: retrieveCatchRecord
       tags: [Catch Records]
@@ -165,51 +178,53 @@ paths:
         Complete retrieval with derived display status, section completion, domain-progress facts,
         and preliminary submission eligibility.
       responses:
-        "200":
+        '200':
           description: The complete Catch Record.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/RetrieveCatchRecordResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
+              schema:
+                { $ref: '#/components/schemas/RetrieveCatchRecordResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
     put:
       operationId: replaceCatchRecord
       tags: [Catch Records]
       summary: Complete mobile replacement of client-owned content
       description: >-
         Replaces every client-owned section in one request. Requires `If-Match` with the record's
-        current `version`. Maximum payload size 1 MiB.
+        current `version`. Maximum payload size 1 MiB. Also callable by MMO staff holding
+        `catch-record.admin.amend` on a submitted record (see `startCatchRecordEdit`).
       parameters:
-        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: '#/components/parameters/IfMatchHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CompleteReplacementPayload" }
+            schema: { $ref: '#/components/schemas/CompleteReplacementPayload' }
       responses:
-        "200":
+        '200':
           description: The standard save response reflecting the committed replacement.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StandardSaveResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
-        "409":
+              schema: { $ref: '#/components/schemas/StandardSaveResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
           description: The supplied `If-Match` no longer matches the record's current `version`.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "413":
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
           description: The request payload exceeded the 1 MiB limit.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
     patch:
       operationId: saveCatchRecordSection
       tags: [Catch Records]
@@ -218,50 +233,50 @@ paths:
         Generic section save: one of `trip`, `pairFishing`, `gears`, `speciesNotLanded`. Requires
         `If-Match` with the record's current `version`.
       parameters:
-        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: '#/components/parameters/IfMatchHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SectionPatchPayload" }
+            schema: { $ref: '#/components/schemas/SectionPatchPayload' }
       responses:
-        "200":
+        '200':
           description: The standard save response reflecting the committed section.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StandardSaveResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
-        "409":
+              schema: { $ref: '#/components/schemas/StandardSaveResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
           description: The supplied `If-Match` no longer matches the record's current `version`.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
     delete:
       operationId: abandonDraftCatchRecord
       tags: [Catch Records]
       summary: Abandon an eligible, never-submitted DRAFT
       description: Requires `If-Match`. Idempotent — repeating the same call after success returns `204`.
       parameters:
-        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: '#/components/parameters/IfMatchHeader'
       responses:
-        "204":
+        '204':
           description: The DRAFT was abandoned (or had already been abandoned).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
-        "409":
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
           description: >-
             The supplied `If-Match` no longer matches the record's current `version`, or the record
             is not an eligible, never-submitted `DRAFT`.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /v1/catch-records/{catchRecordId}/history:
     get:
@@ -269,17 +284,24 @@ paths:
       tags: [Catch Records]
       summary: Combined lifecycle and audit history
       parameters:
-        - $ref: "#/components/parameters/CatchRecordIdPath"
-        - $ref: "#/components/parameters/ListLimit"
+        - $ref: '#/components/parameters/CatchRecordIdPath'
+        - $ref: '#/components/parameters/ListLimit'
+        - $ref: '#/components/parameters/HistoryPage'
+        - $ref: '#/components/parameters/HistoryPageSize'
+      description: >-
+        `limit` and `page`/`pageSize` are mutually exclusive (`400` when combined). With `limit` alone
+        the response is unchanged; with `page`/`pageSize` it adds `pagination`. Actions performed by
+        MMO staff show the actor as `MMO staff`; staff identities are never exposed.
       responses:
-        "200":
-          description: The bounded, deterministically ordered combined history.
+        '200':
+          description: The bounded, deterministically ordered combined history (oldest first).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CatchRecordHistoryResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
+              schema:
+                { $ref: '#/components/schemas/CatchRecordHistoryResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
 
   /v1/catch-records/{catchRecordId}/submission:
     post:
@@ -288,32 +310,35 @@ paths:
       summary: Submit the Catch Record
       description: >-
         Generates the immutable JSON snapshot and PDF receipt for this submission. Requires
-        `If-Match`. Safe to replay with the same `Idempotency-Key`.
+        `If-Match`. Safe to replay with the same `Idempotency-Key`. Also callable by MMO staff
+        holding `catch-record.admin.amend` to resubmit an amended record (see
+        `startCatchRecordEdit`); the owner JSON snapshot download then reports the amender only as
+        `MMO staff`.
       parameters:
-        - $ref: "#/components/parameters/CatchRecordIdPath"
-        - $ref: "#/components/parameters/IfMatchHeader"
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/CatchRecordIdPath'
+        - $ref: '#/components/parameters/IfMatchHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       responses:
-        "200":
+        '200':
           description: The submission response.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SubmissionResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
-        "409":
+              schema: { $ref: '#/components/schemas/SubmissionResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
           description: >-
             The supplied `If-Match` no longer matches the record's current `version`, the record is
             not in a submittable lifecycle state, or the same `Idempotency-Key` was already used with
             a different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
 
   /v1/catch-records/{catchRecordId}/submissions:
     get:
@@ -322,16 +347,16 @@ paths:
       summary: List every committed submission version's artifact metadata
       description: Metadata only — no artifact body is returned by this operation.
       parameters:
-        - $ref: "#/components/parameters/CatchRecordIdPath"
+        - $ref: '#/components/parameters/CatchRecordIdPath'
       responses:
-        "200":
+        '200':
           description: The committed submissions, ordered ascending by submission number.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SubmissionsListResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
+              schema: { $ref: '#/components/schemas/SubmissionsListResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
 
   /v1/catch-records/{catchRecordId}/submissions/{submissionNumber}/{artifactType}:
     get:
@@ -340,7 +365,7 @@ paths:
       summary: Retrieve one immutable submission artifact body
       description: Returns the artifact file as an attachment download.
       parameters:
-        - $ref: "#/components/parameters/CatchRecordIdPath"
+        - $ref: '#/components/parameters/CatchRecordIdPath'
         - name: submissionNumber
           in: path
           required: true
@@ -348,9 +373,9 @@ paths:
         - name: artifactType
           in: path
           required: true
-          schema: { $ref: "#/components/schemas/PublicArtifactType" }
+          schema: { $ref: '#/components/schemas/PublicArtifactType' }
       responses:
-        "200":
+        '200':
           description: The artifact body.
           headers:
             Content-Disposition:
@@ -368,15 +393,15 @@ paths:
                 type: string
                 format: binary
                 description: The committed PDF receipt (returned when `artifactType` is `pdf`).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404":
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404':
           description: >-
             The Catch Record does not exist for this owner, or no committed artifact exists for the
             requested submission number and type.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /v1/catch-records/{catchRecordId}/edit-start:
     post:
@@ -388,53 +413,60 @@ paths:
         `If-Match` and a JSON body with a required `amendmentReason`, which is stored at the root of
         the Catch Record. Safe to replay with the same `Idempotency-Key` and identical body.
         Amendment saves reuse the `PATCH` section-save operation; resubmission reuses the
-        submission operation.
+        submission operation. A caller from the MMO staff tenant holding
+        `catch-record.admin.amend` may call this operation (and the `PUT`, `PATCH` and
+        submission operations) on a record that has been submitted at least once, whatever its
+        owner. The amendment is attributed to the staff member, the owner stays the record owner
+        and the resubmission is recorded on the `helpline` channel. A staff caller on a
+        never-submitted record receives `403 ADMIN_ACTION_NOT_PERMITTED`. Fisher responses never
+        expose the staff identity.
       parameters:
-        - $ref: "#/components/parameters/CatchRecordIdPath"
-        - $ref: "#/components/parameters/IfMatchHeader"
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/CatchRecordIdPath'
+        - $ref: '#/components/parameters/IfMatchHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/StartEditPayload" }
+            schema: { $ref: '#/components/schemas/StartEditPayload' }
             examples:
               default:
                 value: { amendmentReason: Corrected landing weight }
       responses:
-        "200":
+        '200':
           description: The standard save response reflecting the record's return to `DRAFT`.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StandardSaveResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "404": { $ref: "#/components/responses/NotFoundError" }
-        "409":
+              schema: { $ref: '#/components/schemas/StandardSaveResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
           description: >-
             The supplied `If-Match` no longer matches the record's current `version`, the record is
             not `SUBMITTED`/`COMPLETE`, or the same `Idempotency-Key` was already used with a
             different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /v1/vessels/{vesselId}/favourite-gears:
     parameters:
-      - $ref: "#/components/parameters/VesselIdPath"
+      - $ref: '#/components/parameters/VesselIdPath'
     get:
       operationId: listFavouriteGears
       tags: [Vessel Favourites]
       summary: List a vessel's favourite gears
       responses:
-        "200":
+        '200':
           description: The vessel's favourite gear ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouriteGearsResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+              schema: { $ref: '#/components/schemas/FavouriteGearsResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
     post:
       operationId: addFavouriteGear
       tags: [Vessel Favourites]
@@ -443,30 +475,30 @@ paths:
         Validates `gearId` against the Reference Data Service. Idempotent — adding an
         already-favourited gear is a no-op.
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/FavouriteGearPayload" }
+            schema: { $ref: '#/components/schemas/FavouriteGearPayload' }
       responses:
-        "200":
+        '200':
           description: The updated favourite gear ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouriteGearsResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
-        "409":
+              schema: { $ref: '#/components/schemas/FavouriteGearsResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '409':
           description: The same `Idempotency-Key` was already used with a different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
 
   /v1/vessels/{vesselId}/favourite-gears/{gearId}:
     delete:
@@ -475,64 +507,64 @@ paths:
       summary: Remove a favourite gear
       description: Safe to repeat.
       parameters:
-        - $ref: "#/components/parameters/VesselIdPath"
+        - $ref: '#/components/parameters/VesselIdPath'
         - name: gearId
           in: path
           required: true
           schema: { type: string }
       responses:
-        "204":
+        '204':
           description: The favourite gear was removed (or was already absent).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
 
   /v1/vessels/{vesselId}/favourite-species:
     parameters:
-      - $ref: "#/components/parameters/VesselIdPath"
+      - $ref: '#/components/parameters/VesselIdPath'
     get:
       operationId: listFavouriteSpecies
       tags: [Vessel Favourites]
       summary: List a vessel's favourite species
       responses:
-        "200":
+        '200':
           description: The vessel's favourite species ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouriteSpeciesResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+              schema: { $ref: '#/components/schemas/FavouriteSpeciesResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
     post:
       operationId: addFavouriteSpecies
       tags: [Vessel Favourites]
       summary: Add a favourite species
       description: Same validation/idempotency behaviour as favourite gears.
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/FavouriteSpeciesPayload" }
+            schema: { $ref: '#/components/schemas/FavouriteSpeciesPayload' }
       responses:
-        "200":
+        '200':
           description: The updated favourite species ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouriteSpeciesResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
-        "409":
+              schema: { $ref: '#/components/schemas/FavouriteSpeciesResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '409':
           description: The same `Idempotency-Key` was already used with a different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
 
   /v1/vessels/{vesselId}/favourite-species/{speciesId}:
     delete:
@@ -541,64 +573,64 @@ paths:
       summary: Remove a favourite species
       description: Safe to repeat.
       parameters:
-        - $ref: "#/components/parameters/VesselIdPath"
+        - $ref: '#/components/parameters/VesselIdPath'
         - name: speciesId
           in: path
           required: true
           schema: { type: string }
       responses:
-        "204":
+        '204':
           description: The favourite species was removed (or was already absent).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
 
   /v1/vessels/{vesselId}/favourite-ports:
     parameters:
-      - $ref: "#/components/parameters/VesselIdPath"
+      - $ref: '#/components/parameters/VesselIdPath'
     get:
       operationId: listFavouritePorts
       tags: [Vessel Favourites]
       summary: List a vessel's favourite ports
       responses:
-        "200":
+        '200':
           description: The vessel's favourite port ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouritePortsResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+              schema: { $ref: '#/components/schemas/FavouritePortsResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
     post:
       operationId: addFavouritePort
       tags: [Vessel Favourites]
       summary: Add a favourite port
       description: Same validation/idempotency behaviour as favourite gears.
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/FavouritePortPayload" }
+            schema: { $ref: '#/components/schemas/FavouritePortPayload' }
       responses:
-        "200":
+        '200':
           description: The updated favourite port ids.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FavouritePortsResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
-        "409":
+              schema: { $ref: '#/components/schemas/FavouritePortsResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '409':
           description: The same `Idempotency-Key` was already used with a different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
-        "422": { $ref: "#/components/responses/UnprocessableEntityError" }
-        "502": { $ref: "#/components/responses/BadGatewayError" }
-        "503": { $ref: "#/components/responses/ServiceUnavailableError" }
-        "504": { $ref: "#/components/responses/GatewayTimeoutError" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
+        '502': { $ref: '#/components/responses/BadGatewayError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/GatewayTimeoutError' }
 
   /v1/vessels/{vesselId}/favourite-ports/{portId}:
     delete:
@@ -607,34 +639,34 @@ paths:
       summary: Remove a favourite port
       description: Safe to repeat.
       parameters:
-        - $ref: "#/components/parameters/VesselIdPath"
+        - $ref: '#/components/parameters/VesselIdPath'
         - name: portId
           in: path
           required: true
           schema: { type: string }
       responses:
-        "204":
+        '204':
           description: The favourite port was removed (or was already absent).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
 
   /v1/vessels/{vesselId}/skippers:
     parameters:
-      - $ref: "#/components/parameters/VesselIdPath"
+      - $ref: '#/components/parameters/VesselIdPath'
     get:
       operationId: listSkippers
       tags: [Vessel Skippers]
       summary: List a vessel's skippers
       responses:
-        "200":
+        '200':
           description: The vessel's skippers.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SkippersResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+              schema: { $ref: '#/components/schemas/SkippersResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
     post:
       operationId: addSkipper
       tags: [Vessel Skippers]
@@ -643,26 +675,26 @@ paths:
         Server-generates `id`. Idempotent for a case-insensitive, trimmed duplicate name. No update
         endpoint exists for a skipper.
       parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SkipperPayload" }
+            schema: { $ref: '#/components/schemas/SkipperPayload' }
       responses:
-        "200":
+        '200':
           description: The updated skippers list.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SkippersResponse" }
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
-        "409":
+              schema: { $ref: '#/components/schemas/SkippersResponse' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '409':
           description: The same `Idempotency-Key` was already used with a different request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /v1/vessels/{vesselId}/skippers/{skipperId}:
     delete:
@@ -671,17 +703,624 @@ paths:
       summary: Remove a vessel-owned skipper
       description: Safe to repeat.
       parameters:
-        - $ref: "#/components/parameters/VesselIdPath"
+        - $ref: '#/components/parameters/VesselIdPath'
         - name: skipperId
           in: path
           required: true
           schema: { type: string }
       responses:
-        "204":
+        '204':
           description: The skipper was removed (or was already absent).
-        "400": { $ref: "#/components/responses/BadRequestError" }
-        "401": { $ref: "#/components/responses/UnauthorizedError" }
-        "403": { $ref: "#/components/responses/ForbiddenError" }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /v1/admin/catch-records:
+    get:
+      operationId: adminSearchCatchRecords
+      tags: [Admin]
+      summary: Search submitted Catch Records (staff)
+      description: >-
+        Cross-owner search over records submitted at least once, newest trip end first by default.
+        Free-text terms (`s`, `vessel`, `createdBy`, `adminPort`) match as a case-insensitive,
+        punctuation-insensitive "contains" and need at least 3 characters after normalisation unless
+        another filter narrows the search (`SEARCH_TERM_TOO_SHORT`). Repeated filters of different
+        kinds combine with AND; repeated `status` or `channel` values combine with OR. A `-` prefix on
+        `sort` reverses the direction (the tie-breaker flips too, so the same index serves both).
+        Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: vesselId
+          in: query
+          description: Exact vessel identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: createdBy
+          in: query
+          description: Creator display-name text.
+          schema: { type: string, maxLength: 64 }
+        - name: createdByUserId
+          in: query
+          description: Exact creator user identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          description: One or more display statuses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/AdminDisplayStatus' }
+        - name: channel
+          in: query
+          description: One or more submission channels.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/Channel' }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default, descending), `reference`, `vesselName` (ascending),
+            `createdAt` (descending); prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - createdAt
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -createdAt
+            default: tripEndDate
+      responses:
+        '200':
+          description: A page of submitted Catch Record summaries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCatchRecordPage' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /v1/admin/catch-entries:
+    get:
+      operationId: adminSearchCatchEntries
+      tags: [Admin]
+      summary: Search catch entries - the Trip breakdown (staff)
+      description: >-
+        One row per gear and catch of the latest submitted version of every record, from the derived
+        `catch-entries` read model (an amendment replaces the superseded version's rows). Requires
+        `catch-record.admin.read-breakdown`. `species`, `gearType`, `port` and `adminPort` match as a
+        case-insensitive, punctuation-insensitive "contains" on the name or code (`port` matches the
+        departure OR the return port); `vessel` and `s` match through the record search fields. A
+        `vessel` or `s` term under 3 characters is accepted only with a `tripEndFrom`/`tripEndTo` range
+        (`SEARCH_TERM_TOO_SHORT`). A text filter that matches more than 5,000 values or records is
+        `400 FILTER_TOO_BROAD`; one that matches nothing returns an empty page. Rows sort by the chosen
+        key, then reference, gear sequence, species name and id. Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status of the record.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: species
+          in: query
+          description: Species name or FAO code text.
+          schema: { type: string, maxLength: 64 }
+        - name: gearType
+          in: query
+          description: Gear name text.
+          schema: { type: string, maxLength: 64 }
+        - name: port
+          in: query
+          description: Departure or return port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: weightMin
+          in: query
+          description: Inclusive lower bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: weightMax
+          in: query
+          description: Inclusive upper bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default `-tripEndDate`), `reference`, `vesselName`, `species`,
+            `gearType`, `weightKg`; prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - species
+              - gearType
+              - weightKg
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -species
+              - -gearType
+              - -weightKg
+            default: -tripEndDate
+      responses:
+        '200':
+          description: A page of catch entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCatchEntryPage' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+
+  /v1/admin/catch-records/export:
+    get:
+      operationId: adminExportCatchRecords
+      tags: [Admin]
+      summary: Export the matching Catch Records as CSV (staff)
+      description: >-
+        Streams the records the same filters would list (see `adminSearchCatchRecords`; `page` and
+        `pageSize` are ignored) as UTF-8 RFC 4180 CSV, one row per record, with the columns `Trip ID`,
+        `Trip start date`, `Trip end date`, `Vessel`, `PLN`, `RSS`, `Admin port`, `Created by`, `User role`,
+        `Retained catch`, `Status`, `Submission method`, `Created on`. Dates are `d MMMM yyyy` in
+        Europe/London, booleans `Yes`/`No`, statuses `Received`/`Amended`/`Late`. A text cell that starts
+        with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'` (CSV injection
+        protection). Requires `catch-record.admin.export`. When more than `EXPORT_MAX_ROWS` (default
+        50,000) rows match, nothing is streamed and the response is `422 EXPORT_TOO_LARGE` with the limit
+        and never a count. Every export is audited as `TRIP_DATA_EXPORTED`. The literal `export` segment
+        takes precedence over `{reference}`. Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: vesselId
+          in: query
+          description: Exact vessel identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: createdBy
+          in: query
+          description: Creator display-name text.
+          schema: { type: string, maxLength: 64 }
+        - name: createdByUserId
+          in: query
+          description: Exact creator user identifier.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+        - name: status
+          in: query
+          description: One or more display statuses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/AdminDisplayStatus' }
+        - name: channel
+          in: query
+          description: One or more submission channels.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/Channel' }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: page
+          in: query
+          description: Ignored by the export.
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          description: Ignored by the export.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default, descending), `reference`, `vesselName` (ascending),
+            `createdAt` (descending); prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - createdAt
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -createdAt
+            default: tripEndDate
+      responses:
+        '200':
+          description: The CSV file, streamed.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<name>-<yyyy-mm-dd>.csv"` (the Europe/London business date)'
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '422': { $ref: '#/components/responses/ExportTooLargeError' }
+
+  /v1/admin/catch-entries/export:
+    get:
+      operationId: adminExportCatchEntries
+      tags: [Admin]
+      summary: Export the matching catch entries (Trip breakdown) as CSV (staff)
+      description: >-
+        Streams the entries the same filters would list (see `adminSearchCatchEntries`; `page` and
+        `pageSize` are ignored) as UTF-8 RFC 4180 CSV, one row per gear and catch, with the columns
+        `Trip end date`, `Trip ID`, `PLN`, `Vessel name`, `Departure date`, `Departure port`, `Return
+        port`, `Species`, `FAO code`, `Gear type`, `Weight (kg)`, `Retained weight (kg)`, `Admin port`,
+        `RSS number`, `User ID`, `Created by`, `User role`, `Created on`, `Received on`, `Submission
+        method`, `Retained catch`, `Trip status`, `Amendment reason`, `Gear measurements`, `Gear
+        subrectangle`, `Weight below minimum size (kg)`, `Weight discarded (kg)`, `Trip notes`.
+        `Gear measurements` is `label: value unit` items joined by `; `; `Trip notes` is the trip's notes
+        oldest first, each `d MMMM yyyy, HH:mm (author): text`, joined by ` | `. The CSV injection
+        protection, the row cap and the audit of `adminExportCatchRecords` apply. Requires BOTH
+        `catch-record.admin.export` AND `catch-record.admin.read-breakdown`. Responses are
+        `Cache-Control: no-store`.
+      parameters:
+        - name: s
+          in: query
+          description: Free text across reference, vessel, creator, port and display status of the record.
+          schema: { type: string, maxLength: 64 }
+        - name: tripEndFrom
+          in: query
+          description: Inclusive lower bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: tripEndTo
+          in: query
+          description: Inclusive upper bound of the trip end date (`YYYY-MM-DD`). A malformed or impossible date is `INVALID_DATE`.
+          schema: { type: string, format: date }
+        - name: vessel
+          in: query
+          description: Vessel name, PLN or RSS number text.
+          schema: { type: string, maxLength: 64 }
+        - name: adminPort
+          in: query
+          description: Administration port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: species
+          in: query
+          description: Species name or FAO code text.
+          schema: { type: string, maxLength: 64 }
+        - name: gearType
+          in: query
+          description: Gear name text.
+          schema: { type: string, maxLength: 64 }
+        - name: port
+          in: query
+          description: Departure or return port code or name text.
+          schema: { type: string, maxLength: 64 }
+        - name: weightMin
+          in: query
+          description: Inclusive lower bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: weightMax
+          in: query
+          description: Inclusive upper bound of the entry `weightKg`.
+          schema: { type: number, minimum: 0 }
+        - name: page
+          in: query
+          description: Ignored by the export.
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          description: Ignored by the export.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+        - name: sort
+          in: query
+          description: >-
+            One of `tripEndDate` (default `-tripEndDate`), `reference`, `vesselName`, `species`,
+            `gearType`, `weightKg`; prefix with `-` to reverse.
+          schema:
+            type: string
+            enum:
+              - tripEndDate
+              - reference
+              - vesselName
+              - species
+              - gearType
+              - weightKg
+              - -tripEndDate
+              - -reference
+              - -vesselName
+              - -species
+              - -gearType
+              - -weightKg
+            default: -tripEndDate
+      responses:
+        '200':
+          description: The CSV file, streamed.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<name>-<yyyy-mm-dd>.csv"` (the Europe/London business date)'
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '422': { $ref: '#/components/responses/ExportTooLargeError' }
+
+  /v1/admin/catch-records/{reference}:
+    get:
+      operationId: adminGetCatchRecord
+      tags: [Admin]
+      summary: Retrieve one submitted Catch Record (staff)
+      description: >-
+        Returns the content of the selected submission from its immutable stored snapshot, so
+        `submission=1` still shows the original after amendments. The latest submission is the default.
+        A record that has never been submitted, an unknown reference, and a submission that does not
+        exist are all `404 CATCH_RECORD_NOT_FOUND`. Responses are `Cache-Control: no-store`.
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          description: The Catch Record reference; matched case-insensitively.
+          schema: { type: string, pattern: '^[A-Za-z0-9-]+$' }
+        - name: submission
+          in: query
+          required: false
+          description: The submission number (1 is the original record).
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        '200':
+          description: The selected submission of the Catch Record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminCatchRecordDetail' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /v1/admin/catch-records/{reference}/submissions:
+    get:
+      operationId: adminListSubmissions
+      tags: [Admin]
+      summary: List every submission version of a Catch Record (staff)
+      description: >-
+        Newest first. Metadata only; artifact bodies are downloaded separately. Requires
+        `catch-record.admin.read`. Responses are `Cache-Control: no-store`.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+      responses:
+        '200':
+          description: Every submission version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminSubmission' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /v1/admin/catch-records/{reference}/submissions/{submissionNumber}/pdf:
+    get:
+      operationId: adminDownloadSubmissionPdf
+      tags: [Admin]
+      summary: Download the stored PDF receipt of one submission (staff)
+      description: >-
+        Streams the immutable stored artifact; it is never regenerated. Requires
+        `catch-record.admin.export`. An artifact that is not stored is `404 ARTIFACT_NOT_AVAILABLE`.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+        - $ref: '#/components/parameters/AdminSubmissionNumberPath'
+      responses:
+        '200':
+          description: The PDF receipt.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<reference>-<submissionNumber>.pdf"`'
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /v1/admin/catch-records/{reference}/submissions/{submissionNumber}/json:
+    get:
+      operationId: adminDownloadSubmissionJson
+      tags: [Admin]
+      summary: Download the stored JSON snapshot of one submission (staff)
+      description: >-
+        Streams the immutable stored artifact. Requires `catch-record.admin.export`. An artifact that
+        is not stored is `404 ARTIFACT_NOT_AVAILABLE`.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+        - $ref: '#/components/parameters/AdminSubmissionNumberPath'
+      responses:
+        '200':
+          description: The JSON snapshot.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<reference>-<submissionNumber>.json"`'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /v1/admin/catch-records/{reference}/history:
+    get:
+      operationId: adminGetHistory
+      tags: [Admin]
+      summary: Trip history timeline (staff)
+      description: >-
+        Newest first, paginated (default page size 5). Draft-editing events are excluded. Legacy events
+        without an actor read as a `user` actor. Requires `catch-record.admin.read-history`. Offset
+        paging can shift between pages when events are appended concurrently.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 5 }
+      responses:
+        '200':
+          description: One page of the timeline.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+
+  /v1/admin/catch-records/{reference}/notes:
+    get:
+      operationId: adminListNotes
+      tags: [Admin]
+      summary: Staff trip notes, newest first
+      description: >-
+        Newest first, paginated (default page size 50). Notes are staff-only and are never returned by a
+        fisher-facing endpoint. Requires `catch-record.admin.read`.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: One page of notes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminNotePage' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+    post:
+      operationId: adminAddNote
+      tags: [Admin]
+      summary: Add an immutable staff note
+      description: >-
+        Appends a note to any submitted record and a `NOTE_ADDED` history event. Notes cannot be edited
+        or deleted. The text is trimmed, 1 to 2,000 characters, plain text and stored inert. The author
+        is the authenticated staff caller. Safe to replay with the same `Idempotency-Key` and body
+        (the original note is returned). Requires `catch-record.admin.note`.
+      parameters:
+        - $ref: '#/components/parameters/AdminReferencePath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '201':
+          description: The created note.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminNote' }
+        '400': { $ref: '#/components/responses/BadRequestError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409':
+          description: The same `Idempotency-Key` was already used with a different note, or is still in progress.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422': { $ref: '#/components/responses/UnprocessableEntityError' }
 
 components:
   securitySchemes:
@@ -710,6 +1349,29 @@ components:
       required: false
       description: Bounded page size.
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    HistoryPage:
+      name: page
+      in: query
+      required: false
+      description: 1-based page of the history. Cannot be combined with `limit`.
+      schema: { type: integer, minimum: 1 }
+    HistoryPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: History page size (default 20). Cannot be combined with `limit`.
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    AdminReferencePath:
+      name: reference
+      in: path
+      required: true
+      description: The Catch Record reference; matched case-insensitively.
+      schema: { type: string, pattern: '^[A-Za-z0-9-]+$' }
+    AdminSubmissionNumberPath:
+      name: submissionNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 1000 }
     IfMatchHeader:
       name: If-Match
       in: header
@@ -728,42 +1390,49 @@ components:
       description: The request failed transport/shape validation.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     UnauthorizedError:
       description: No valid bearer token was supplied.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     ForbiddenError:
       description: The authenticated caller is not permitted to perform this operation.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     NotFoundError:
       description: No matching resource exists for this owner.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     UnprocessableEntityError:
       description: The request was well-formed but failed a business validation rule.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ExportTooLargeError:
+      description: >-
+        More than `EXPORT_MAX_ROWS` rows match (`EXPORT_TOO_LARGE`). `details[0].limit` is the cap; the
+        number of matching rows is never reported. Narrow the filters.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     BadGatewayError:
       description: An upstream dependency (e.g. the Reference Data Service) returned an invalid response.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     ServiceUnavailableError:
       description: An upstream dependency is currently unavailable.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     GatewayTimeoutError:
       description: An upstream dependency timed out.
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/ErrorResponse" }
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   schemas:
     ExampleEntity:
@@ -796,6 +1465,9 @@ components:
         message: { type: string }
         min: { type: number }
         max: { type: number }
+        limit:
+          type: number
+          description: The row cap of a refused export (`EXPORT_TOO_LARGE`).
         format: { type: string }
         allowedValues:
           type: array
@@ -807,7 +1479,13 @@ components:
 
     ErrorResponse:
       type: object
-      description: The one safe public error shape produced by the service's central error boundary.
+      description: >-
+        The one safe public error shape produced by the service's central error boundary. The admin
+        search endpoints add the `400` codes `INVALID_DATE` and `SEARCH_TERM_TOO_SHORT` (and the catch-entry
+        search `FILTER_TOO_BROAD`), and the admin
+        detail endpoint answers `404 CATCH_RECORD_NOT_FOUND`; the admin artifact downloads answer
+        `404 ARTIFACT_NOT_AVAILABLE` when the stored artifact does not exist; the admin CSV exports answer
+        `422 EXPORT_TOO_LARGE` when more than `EXPORT_MAX_ROWS` rows match.
       required: [statusCode, code, message]
       properties:
         statusCode: { type: integer }
@@ -818,7 +1496,7 @@ components:
           description: Present only when a trace id was available for this request.
         details:
           type: array
-          items: { $ref: "#/components/schemas/ErrorDetail" }
+          items: { $ref: '#/components/schemas/ErrorDetail' }
       examples:
         - statusCode: 404
           code: CATCH_RECORD_NOT_FOUND
@@ -846,13 +1524,19 @@ components:
     Trip:
       type: object
       required:
-        [startedAndFinishedToday, dateStarted, dateEnded, departurePort, returnPort]
+        [
+          startedAndFinishedToday,
+          dateStarted,
+          dateEnded,
+          departurePort,
+          returnPort
+        ]
       properties:
         startedAndFinishedToday: { type: boolean }
         dateStarted: { type: string }
         dateEnded: { type: string }
-        departurePort: { $ref: "#/components/schemas/Port" }
-        returnPort: { $ref: "#/components/schemas/Port" }
+        departurePort: { $ref: '#/components/schemas/Port' }
+        returnPort: { $ref: '#/components/schemas/Port' }
 
     PairFishing:
       type: object
@@ -860,11 +1544,11 @@ components:
       properties:
         enabled: { type: boolean }
         pairVessel:
-          description: "`null` when `enabled` is `false`; populated shape not yet approved."
-          type: ["string", "null"]
+          description: '`null` when `enabled` is `false`; populated shape not yet approved.'
+          type: ['string', 'null']
         pairSkipperName:
-          description: "`null` when `enabled` is `false`; populated shape not yet approved."
-          type: ["string", "null"]
+          description: '`null` when `enabled` is `false`; populated shape not yet approved.'
+          type: ['string', 'null']
 
     Characteristic:
       type: object
@@ -896,9 +1580,9 @@ components:
         id: { type: string }
         faoCodeSnapshot: { type: string }
         nameSnapshot: { type: string }
-        weightAboveMinimumKg: { type: ["number", "null"] }
-        weightBelowMinimumKg: { type: ["number", "null"] }
-        weightLegallyDiscardedKg: { type: ["number", "null"] }
+        weightAboveMinimumKg: { type: ['number', 'null'] }
+        weightBelowMinimumKg: { type: ['number', 'null'] }
+        weightLegallyDiscardedKg: { type: ['number', 'null'] }
         weightPrecision:
           type: string
           enum: [wholeNumber, oneDecimalPlace]
@@ -918,11 +1602,11 @@ components:
             nameSnapshot: { type: string }
         characteristics:
           type: array
-          items: { $ref: "#/components/schemas/Characteristic" }
-        statisticalArea: { $ref: "#/components/schemas/StatisticalArea" }
+          items: { $ref: '#/components/schemas/Characteristic' }
+        statisticalArea: { $ref: '#/components/schemas/StatisticalArea' }
         speciesCaught:
           type: array
-          items: { $ref: "#/components/schemas/SpeciesWeightEntry" }
+          items: { $ref: '#/components/schemas/SpeciesWeightEntry' }
 
     ArtifactMetadata:
       type: object
@@ -964,39 +1648,38 @@ components:
         id: { type: string }
         catchRecordReference: { type: string }
         ownerUserId: { type: string }
-        status: { $ref: "#/components/schemas/PersistedStatus" }
+        status: { $ref: '#/components/schemas/PersistedStatus' }
         version: { type: integer, minimum: 1 }
         numberOfSubmissions: { type: integer, minimum: 0 }
         hasUnsubmittedChanges: { type: boolean }
         amendmentReason:
           type: string
           minLength: 1
-          maxLength: 200
-          pattern: "^[A-Za-z0-9 ]+$"
+          maxLength: 500
           description: >-
             Server-owned. The reason supplied to the most recent edit-start. Absent until the record
             is first amended.
-        vessel: { $ref: "#/components/schemas/VesselSnapshot" }
-        trip: { $ref: "#/components/schemas/Trip" }
-        pairFishing: { $ref: "#/components/schemas/PairFishing" }
+        vessel: { $ref: '#/components/schemas/VesselSnapshot' }
+        trip: { $ref: '#/components/schemas/Trip' }
+        pairFishing: { $ref: '#/components/schemas/PairFishing' }
         gears:
           type: array
           minItems: 1
-          items: { $ref: "#/components/schemas/GearAssociation" }
+          items: { $ref: '#/components/schemas/GearAssociation' }
         speciesNotLanded:
           type: array
-          items: { $ref: "#/components/schemas/SpeciesWeightEntry" }
+          items: { $ref: '#/components/schemas/SpeciesWeightEntry' }
         artifacts:
           type: array
-          items: { $ref: "#/components/schemas/ArtifactMetadata" }
+          items: { $ref: '#/components/schemas/ArtifactMetadata' }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
-        submittedAt: { type: ["string", "null"], format: date-time }
-        submittedBy: { type: ["string", "null"] }
-        completedAt: { type: ["string", "null"], format: date-time }
-        completedBy: { type: ["string", "null"] }
+        submittedAt: { type: ['string', 'null'], format: date-time }
+        submittedBy: { type: ['string', 'null'] }
+        completedAt: { type: ['string', 'null'], format: date-time }
+        completedBy: { type: ['string', 'null'] }
 
     SectionCompletion:
       type: object
@@ -1014,7 +1697,7 @@ components:
           numberOfSubmissions,
           incompleteGearAssociationIds,
           currentIncompleteGearAssociationId,
-          allGearsComplete,
+          allGearsComplete
         ]
       properties:
         hasUnsubmittedChanges: { type: boolean }
@@ -1022,7 +1705,7 @@ components:
         incompleteGearAssociationIds:
           type: array
           items: { type: string }
-        currentIncompleteGearAssociationId: { type: ["string", "null"] }
+        currentIncompleteGearAssociationId: { type: ['string', 'null'] }
         allGearsComplete: { type: boolean }
 
     StandardSaveResponse:
@@ -1036,24 +1719,24 @@ components:
           version,
           savedSection,
           sectionCompletion,
-          progress,
+          progress
         ]
       properties:
         id: { type: string }
         catchRecordReference: { type: string }
-        status: { $ref: "#/components/schemas/PersistedStatus" }
-        displayStatus: { $ref: "#/components/schemas/DisplayStatus" }
+        status: { $ref: '#/components/schemas/PersistedStatus' }
+        displayStatus: { $ref: '#/components/schemas/DisplayStatus' }
         version: { type: integer, minimum: 1 }
         savedSection:
           description: The canonical section name just saved, or `null` for first draft creation.
-          type: ["string", "null"]
+          type: ['string', 'null']
           enum: [null, trip, pairFishing, gears, speciesNotLanded]
-        sectionCompletion: { $ref: "#/components/schemas/SectionCompletion" }
-        progress: { $ref: "#/components/schemas/Progress" }
+        sectionCompletion: { $ref: '#/components/schemas/SectionCompletion' }
+        progress: { $ref: '#/components/schemas/Progress' }
 
     SubmissionResponse:
       allOf:
-        - $ref: "#/components/schemas/StandardSaveResponse"
+        - $ref: '#/components/schemas/StandardSaveResponse'
         - type: object
           required: [submittedAt, submittedBy, artifacts]
           properties:
@@ -1061,11 +1744,11 @@ components:
             submittedBy: { type: string }
             artifacts:
               type: array
-              items: { $ref: "#/components/schemas/ArtifactMetadata" }
+              items: { $ref: '#/components/schemas/ArtifactMetadata' }
 
     RetrieveCatchRecordResponse:
       allOf:
-        - $ref: "#/components/schemas/CatchRecord"
+        - $ref: '#/components/schemas/CatchRecord'
         - type: object
           required:
             [
@@ -1074,18 +1757,19 @@ components:
               completedSections,
               incompleteSections,
               progress,
-              submissionEligible,
+              submissionEligible
             ]
           properties:
-            displayStatus: { $ref: "#/components/schemas/DisplayStatus" }
-            sectionCompletion: { $ref: "#/components/schemas/SectionCompletion" }
+            displayStatus: { $ref: '#/components/schemas/DisplayStatus' }
+            sectionCompletion:
+              { $ref: '#/components/schemas/SectionCompletion' }
             completedSections:
               type: array
               items: { type: string, enum: [trip, pairFishing, gears] }
             incompleteSections:
               type: array
               items: { type: string, enum: [trip, pairFishing, gears] }
-            progress: { $ref: "#/components/schemas/Progress" }
+            progress: { $ref: '#/components/schemas/Progress' }
             submissionEligible:
               type: boolean
               description: >-
@@ -1107,13 +1791,13 @@ components:
           updatedAt,
           submittedAt,
           completedAt,
-          progress,
+          progress
         ]
       properties:
         id: { type: string }
         catchRecordReference: { type: string }
-        status: { $ref: "#/components/schemas/PersistedStatus" }
-        displayStatus: { $ref: "#/components/schemas/DisplayStatus" }
+        status: { $ref: '#/components/schemas/PersistedStatus' }
+        displayStatus: { $ref: '#/components/schemas/DisplayStatus' }
         version: { type: integer, minimum: 1 }
         vessel:
           type: object
@@ -1123,12 +1807,12 @@ components:
         trip:
           type: object
           properties:
-            dateStarted: { type: ["string", "null"] }
-            dateEnded: { type: ["string", "null"] }
+            dateStarted: { type: ['string', 'null'] }
+            dateEnded: { type: ['string', 'null'] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-        submittedAt: { type: ["string", "null"], format: date-time }
-        completedAt: { type: ["string", "null"], format: date-time }
+        submittedAt: { type: ['string', 'null'], format: date-time }
+        completedAt: { type: ['string', 'null'], format: date-time }
         progress:
           type: object
           properties:
@@ -1140,7 +1824,7 @@ components:
       properties:
         items:
           type: array
-          items: { $ref: "#/components/schemas/CatchRecordListingItem" }
+          items: { $ref: '#/components/schemas/CatchRecordListingItem' }
         limit: { type: integer }
         count: { type: integer }
 
@@ -1165,24 +1849,28 @@ components:
           version,
           hasUnsubmittedChanges,
           numberOfSubmissions,
-          events,
+          events
         ]
       properties:
         catchRecordId: { type: string }
-        status: { $ref: "#/components/schemas/PersistedStatus" }
-        displayStatus: { $ref: "#/components/schemas/DisplayStatus" }
+        status: { $ref: '#/components/schemas/PersistedStatus' }
+        displayStatus: { $ref: '#/components/schemas/DisplayStatus' }
         version: { type: integer, minimum: 1 }
         hasUnsubmittedChanges: { type: boolean }
         numberOfSubmissions: { type: integer, minimum: 0 }
         events:
           type: array
-          items: { $ref: "#/components/schemas/CatchRecordHistoryEvent" }
+          items: { $ref: '#/components/schemas/CatchRecordHistoryEvent' }
+        pagination:
+          description: Present only when the request used `page`/`pageSize`.
+          allOf:
+            - $ref: '#/components/schemas/Pagination'
 
     SubmissionArtifactSummary:
       type: object
       required: [type, contentType, contentLength, checksum]
       properties:
-        type: { $ref: "#/components/schemas/PublicArtifactType" }
+        type: { $ref: '#/components/schemas/PublicArtifactType' }
         contentType: { type: string }
         contentLength: { type: integer }
         checksum: { type: string }
@@ -1194,7 +1882,7 @@ components:
         submissionNumber: { type: integer, minimum: 1 }
         artifacts:
           type: array
-          items: { $ref: "#/components/schemas/SubmissionArtifactSummary" }
+          items: { $ref: '#/components/schemas/SubmissionArtifactSummary' }
 
     SubmissionsListResponse:
       type: object
@@ -1204,7 +1892,7 @@ components:
         count: { type: integer }
         submissions:
           type: array
-          items: { $ref: "#/components/schemas/SubmissionGroup" }
+          items: { $ref: '#/components/schemas/SubmissionGroup' }
 
     CreateDraftCatchRecordPayload:
       type: object
@@ -1218,6 +1906,14 @@ components:
             generator produces (`GBR-{RSS}-{DDMMYY}-{HHMMSS}`) and be unique; auto-generated when
             omitted.
           pattern: "^GBR-[A-Z0-9]+-\\d{6}-\\d{6}$"
+        channel:
+          type: string
+          enum: [app, web, helpline, automated]
+          description: >-
+            Optional channel the record is created through. Validated against the calling client
+            registration (`CHANNEL_CLIENT_MAP`) and defaulted to that client's configured channel;
+            a value the client may not use is rejected with `422 CHANNEL_NOT_PERMITTED`. No actor
+            or other metadata is read from the request.
 
     SectionPatchPayload:
       type: object
@@ -1288,11 +1984,11 @@ components:
         amendmentReason:
           type: string
           minLength: 1
-          maxLength: 200
-          pattern: "^[A-Za-z0-9 ]+$"
+          maxLength: 500
           description: >-
-            Why the submitted Catch Record is being amended. Letters, digits and spaces only; trimmed
-            before validation. Stored at the Catch Record root.
+            Why the submitted Catch Record is being amended. 1-500 characters of plain text (no
+            control characters); trimmed before validation. Stored at the Catch Record root and in
+            the amendment attribution for the resulting submission.
 
     FavouriteGearPayload:
       type: object
@@ -1318,8 +2014,8 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        phoneNumber: { type: ["string", "null"] }
-        email: { type: ["string", "null"] }
+        phoneNumber: { type: ['string', 'null'] }
+        email: { type: ['string', 'null'] }
 
     SkipperPayload:
       type: object
@@ -1336,4 +2032,348 @@ components:
         vesselId: { type: string }
         skippers:
           type: array
-          items: { $ref: "#/components/schemas/Skipper" }
+          items: { $ref: '#/components/schemas/Skipper' }
+
+    Channel:
+      type: string
+      enum: [web, app, helpline, automated]
+
+    AdminDisplayStatus:
+      type: string
+      enum: [received, amended, late]
+      description: Staff-facing status derived from the submission count and lateness; never persisted.
+
+    Pagination:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalItems: { type: integer }
+        totalPages: { type: integer }
+
+    Actor:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [user, staff, system] }
+        id: { type: string }
+        displayName: { type: [string, 'null'] }
+        role: { type: [string, 'null'] }
+
+    Amendment:
+      type: object
+      required: [reason, amendedBy, amendedAt]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        amendedBy: { $ref: '#/components/schemas/Actor' }
+        amendedAt: { type: [string, 'null'], format: date-time }
+
+    CreatedBy:
+      type: object
+      properties:
+        userId: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+        vesselRole:
+          type: [string, 'null']
+          enum: ['Owner (Nominee)', 'Skipper (Master)', null]
+
+    AdminVessel:
+      type: object
+      properties:
+        id: { type: [string, 'null'] }
+        name: { type: [string, 'null'] }
+        pln: { type: [string, 'null'] }
+        rssNumber: { type: [string, 'null'] }
+        administration: { type: [string, 'null'] }
+        adminPort:
+          type: [object, 'null']
+          properties:
+            code: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+
+    AdminCatchRecordSummary:
+      type: object
+      properties:
+        id: { type: string }
+        reference: { type: string }
+        tripStartDate: { type: [string, 'null'], format: date }
+        tripEndDate: { type: [string, 'null'], format: date }
+        vessel: { $ref: '#/components/schemas/AdminVessel' }
+        createdBy:
+          {
+            oneOf:
+              [{ $ref: '#/components/schemas/CreatedBy' }, { type: 'null' }]
+          }
+        retainedCatch: { type: [boolean, 'null'] }
+        displayStatus: { $ref: '#/components/schemas/AdminDisplayStatus' }
+        lateSubmission: { type: boolean }
+        channel: { $ref: '#/components/schemas/Channel' }
+        createdAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time }
+        submissionCount: { type: integer }
+        amendmentInProgress: { type: boolean }
+      description: >-
+        List rows are read from the current stored record, so while an amendment is in progress the trip
+        and vessel fields can already reflect the draft; the detail view always uses the immutable snapshot.
+
+    AdminCatchRecordPage:
+      allOf:
+        - $ref: '#/components/schemas/Pagination'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminCatchRecordSummary' }
+
+    AdminCatchEntry:
+      type: object
+      description: One gear and catch of a trip, from the latest submitted version of its record.
+      properties:
+        tripEndDate: { type: [string, 'null'], format: date }
+        reference: { type: string }
+        vessel:
+          type: [object, 'null']
+          properties:
+            id: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+            pln: { type: [string, 'null'] }
+            rssNumber: { type: [string, 'null'] }
+        departureDate: { type: [string, 'null'], format: date }
+        departurePort: { $ref: '#/components/schemas/AdminCatchEntryPort' }
+        returnPort: { $ref: '#/components/schemas/AdminCatchEntryPort' }
+        adminPort: { $ref: '#/components/schemas/AdminCatchEntryPort' }
+        species:
+          type: [object, 'null']
+          properties:
+            id: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+            faoCode: { type: [string, 'null'] }
+        gear:
+          type: [object, 'null']
+          properties:
+            id: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+            category:
+              type: [string, 'null']
+              description: Always null until a gear category snapshot is stored.
+        weightKg:
+          type: [number, 'null']
+          description: The sum of the recorded retained, below-minimum-size and discarded weights.
+        retainedWeightKg: { type: [number, 'null'] }
+        belowMinimumSizeKg: { type: [number, 'null'] }
+        discardedKg: { type: [number, 'null'] }
+        gearMeasurements:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: [string, 'null'] }
+              label: { type: [string, 'null'] }
+              value: {}
+              unit: { type: [string, 'null'] }
+        statisticalRectangle: { type: [string, 'null'] }
+        createdBy:
+          {
+            oneOf:
+              [{ $ref: '#/components/schemas/CreatedBy' }, { type: 'null' }]
+          }
+        createdAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time }
+        channel:
+          {
+            oneOf: [{ $ref: '#/components/schemas/Channel' }, { type: 'null' }]
+          }
+        retainedCatch: { type: [boolean, 'null'] }
+        displayStatus: { $ref: '#/components/schemas/AdminDisplayStatus' }
+        lateSubmission: { type: boolean }
+        amendmentReason: { type: [string, 'null'] }
+
+    AdminCatchEntryPort:
+      type: [object, 'null']
+      properties:
+        code: { type: [string, 'null'] }
+        name: { type: [string, 'null'] }
+
+    AdminCatchEntryPage:
+      allOf:
+        - $ref: '#/components/schemas/Pagination'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminCatchEntry' }
+
+    AdminSubmission:
+      type: object
+      required: [number, label, isCurrent, isOriginal, artifacts]
+      properties:
+        number: { type: integer, minimum: 1 }
+        label:
+          { type: string, description: '`Original record` or `Amendment n`.' }
+        isCurrent: { type: boolean }
+        isOriginal: { type: boolean }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        receivedAt: { type: [string, 'null'], format: date-time }
+        submittedBy:
+          oneOf: [{ $ref: '#/components/schemas/Actor' }, { type: 'null' }]
+        channel: { type: [string, 'null'] }
+        amendment:
+          oneOf: [{ $ref: '#/components/schemas/Amendment' }, { type: 'null' }]
+        amendmentReason: { type: [string, 'null'] }
+        artifacts:
+          type: object
+          required: [json, pdf]
+          properties:
+            json: { type: boolean }
+            pdf: { type: boolean }
+
+    AdminHistoryItem:
+      type: object
+      required: [occurredAt, action, actor, details]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        action:
+          type: object
+          required: [code, text]
+          properties:
+            code:
+              type: string
+              enum:
+                [
+                  TRIP_CREATED,
+                  TRIP_SUBMITTED,
+                  TRIP_RECEIVED,
+                  TRIP_AMENDMENT_STARTED,
+                  TRIP_AMENDED,
+                  TRIP_NOTE_ADDED
+                ]
+            text: { type: string }
+        actor: { $ref: '#/components/schemas/Actor' }
+        details:
+          type: object
+          properties:
+            amendmentNumber: { type: integer }
+            reason: { type: string }
+            submissionNumber: { type: integer }
+            channel: { type: string }
+
+    AdminHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/Pagination'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminHistoryItem' }
+
+    AdminNote:
+      type: object
+      required: [id, sequence, text, createdAt, author]
+      properties:
+        id: { type: string }
+        sequence:
+          type: integer
+          minimum: 1
+          description: Per-record counter starting at 1.
+        text: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+        author:
+          type: object
+          required: [id, displayName, role]
+          properties:
+            id: { type: string }
+            displayName: { type: [string, 'null'] }
+            role: { type: [string, 'null'] }
+
+    AdminNotePage:
+      allOf:
+        - $ref: '#/components/schemas/Pagination'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminNote' }
+
+    AdminCatch:
+      type: object
+      properties:
+        species:
+          type: object
+          properties:
+            id: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+            faoCode: { type: [string, 'null'] }
+        weightKg:
+          type: [number, 'null']
+          description: The sum of the recorded retained, below-minimum-size and discarded weights.
+        retainedWeightKg: { type: [number, 'null'] }
+        belowMinimumSizeKg: { type: [number, 'null'] }
+        discardedKg: { type: [number, 'null'] }
+
+    AdminGear:
+      type: object
+      properties:
+        sequence: { type: integer }
+        gear:
+          type: object
+          properties:
+            id: { type: [string, 'null'] }
+            name: { type: [string, 'null'] }
+            category:
+              type: [string, 'null']
+              description: Always null until a gear category snapshot is stored.
+        measurements:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: [string, 'null'] }
+              label: { type: [string, 'null'] }
+              value: {}
+              unit: { type: [string, 'null'] }
+        statisticalRectangle: { type: [string, 'null'] }
+        catches:
+          type: array
+          items: { $ref: '#/components/schemas/AdminCatch' }
+
+    AdminCatchRecordDetail:
+      allOf:
+        - $ref: '#/components/schemas/AdminCatchRecordSummary'
+        - type: object
+          properties:
+            concurrencyVersion:
+              type: integer
+              description: Use as `If-Match` when amending.
+            selectedSubmission:
+              type: object
+              properties:
+                number: { type: integer }
+                label:
+                  {
+                    type: string,
+                    description: '`Original record` or `Amendment n`.'
+                  }
+                isCurrent: { type: boolean }
+                isOriginal: { type: boolean }
+            amended: { type: boolean }
+            amendment:
+              {
+                oneOf:
+                  [{ $ref: '#/components/schemas/Amendment' }, { type: 'null' }]
+              }
+            departurePort:
+              {
+                oneOf: [{ $ref: '#/components/schemas/Port' }, { type: 'null' }]
+              }
+            returnPort:
+              {
+                oneOf: [{ $ref: '#/components/schemas/Port' }, { type: 'null' }]
+              }
+            pairFishing: { type: [object, 'null'] }
+            gears:
+              type: array
+              items: { $ref: '#/components/schemas/AdminGear' }
+            speciesNotLanded:
+              type: array
+              items: { $ref: '#/components/schemas/AdminCatch' }

@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { omitAdminMetadata } from '#/catch-recording/domain/admin-metadata-fields.js'
 import { deriveDisplayStatus } from '#/catch-recording/domain/display-status.js'
 import {
   canSubmitFirstTime,
@@ -102,7 +103,7 @@ export async function retrieveCatchRecord({
     splitSectionsByCompletion(sectionCompletion)
 
   return Object.freeze({
-    ...catchRecord,
+    ...omitAdminMetadata(catchRecord),
     displayStatus: deriveDisplayStatus(catchRecord),
     sectionCompletion,
     completedSections,

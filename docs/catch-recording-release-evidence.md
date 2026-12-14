@@ -64,6 +64,26 @@ Criteria not run:         0
 Criteria not applicable:  1  (independent release review)
 ```
 
+## Admin UI Support — migration and reconciliation evidence
+
+The migration tooling is implemented and integration-tested, but it has **not** been run against a real
+environment. Record the result of each environment here; never paste identifiers, names or tokens.
+
+| Item                                          | Status  | Evidence                                                          |
+| --------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| Migration tooling integration tests           | Passed  | `npx vitest run src/catch-recording/migration`                    |
+| `migrate:preflight` per environment           | Not Run | Attach the JSON report                                            |
+| Back-fill and entries rebuild per environment | Not Run | Attach both JSON reports (including `gaps`)                       |
+| `migrate:reconcile` per environment           | Not Run | Attach the JSON report; every check must be Passed                |
+| Trigram index size estimate                   | Blocked | Needs a production-like data set; preflight reports it as Blocked |
+| 500k-record / 5M-entry search benchmark       | Blocked | Needs a production-like data set and an agreed latency target     |
+| User Profile / Reference Data readiness       | Blocked | Needs the external service owners' confirmation                   |
+
+Reconciliation report template (`migrate:reconcile`): `result` (Passed / Failed / Not Run) and five `checks`:
+submitted records equal back-filled records; `submissions[]` length equals `numberOfSubmissions`;
+`createdBySnapshot.userId` equals `ownerUserId`; `catch-entries` rows equal the snapshot entry count (Not Run with
+`--skip-snapshots`); no persisted `displayStatus`, `adminDisplayStatus` or `adminStatus` field.
+
 ## Reproducibility
 
 Every command above is exactly reproducible from a clean checkout of this branch with `npm ci` and a

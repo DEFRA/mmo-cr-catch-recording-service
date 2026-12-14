@@ -571,26 +571,53 @@ Defined in `src/config.js`; validated at startup by
 `src/common/helpers/convict/validate-entra-authorization-config.js`. Error messages name the invalid field
 and never echo configured values.
 
-| Property                                                | Environment variable                                         | Required | Unit / notes                                                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------- |
-| `entra.issuer`                                          | `ENTRA_ISSUER`                                               | Yes      | Exact expected `iss`; absolute URL; wildcards rejected                                                   |
-| `entra.audience`                                        | `ENTRA_AUDIENCE`                                             | Yes      | Exact expected `aud`; wildcards rejected                                                                 |
-| `entra.oidcMetadataUrl`                                 | `ENTRA_OIDC_METADATA_URL`                                    | Yes      | Absolute URL of the OIDC discovery document                                                              |
-| `entra.allowedAlgorithms`                               | `ENTRA_ALLOWED_ALGORITHMS`                                   | No       | Comma-separated allow-list; default and only supported value `RS256`                                     |
-| `entra.userIdClaim`                                     | `ENTRA_USER_ID_CLAIM`                                        | Yes      | Single claim name (for example `oid`); no fallback claim                                                 |
-| `entra.metadataRefreshIntervalSeconds`                  | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Yes      | Seconds; normal metadata/JWKS refresh policy                                                             |
-| `entra.minimumRefreshIntervalSeconds`                   | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Yes      | Seconds; minimum gap between refresh attempts; must not exceed the refresh interval                      |
-| `entra.requestTimeoutMs`                                | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Yes      | Milliseconds; OIDC metadata and JWKS requests                                                            |
-| `authorization.serviceId`                               | `AUTHORIZATION_SERVICE_ID`                                   | No       | Default `catch-recording`; lower-case kebab-case                                                         |
-| `authorization.userRolesUrlTemplate`                    | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | Yes      | Must contain `{entraObjectId}` exactly once, in the URL path                                             |
-| `authorization.roleDefinitionsUrl`                      | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | Yes      | Must end with `/roles-definitions/services/<serviceId>`                                                  |
-| `authorization.userRoleCacheTtlSeconds`                 | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | No       | Seconds; default `300` (approved initial value); an expired entry is never used                          |
-| `authorization.userRoleCacheMaximumEntries`             | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Yes      | Entries; bounds the user-role cache                                                                      |
-| `authorization.roleDefinitionsCacheTtlSeconds`          | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Yes      | Seconds a snapshot is fresh                                                                              |
-| `authorization.roleDefinitionsCacheMaximumStaleSeconds` | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Yes      | Seconds of **additional** use after the snapshot stops being fresh (total usable age = TTL + this value) |
-| `authorization.userProfileRequestTimeoutMs`             | `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | No       | Milliseconds; default `2000` (mirrors the existing HTTP client policy)                                   |
-| `authorization.userProfileRetryCount`                   | `USER_PROFILE_SERVICE_RETRY_COUNT`                           | No       | Bounded transient (502/503/504) retries; default `1`; `0` disables retries                               |
-| `authorization.userProfileRetryDelayMs`                 | `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | No       | Milliseconds between retries; default `100`                                                              |
+| Property                                                | Environment variable                                         | Required   | Unit / notes                                                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entra.userIssuer`                                      | `ENTRA_USER_ISSUER`                                          | Yes\*      | Customer (fisher) tenant exact `iss`; absolute URL; wildcards rejected. Falls back to `ENTRA_ISSUER`                                                 |
+| `entra.userAudience`                                    | `ENTRA_USER_AUDIENCE`                                        | Yes\*      | Customer tenant exact `aud`; wildcards rejected. Falls back to `ENTRA_AUDIENCE`                                                                      |
+| `entra.userOidcMetadataUrl`                             | `ENTRA_USER_OIDC_METADATA_URL`                               | Yes\*      | Customer tenant OIDC discovery URL. Falls back to `ENTRA_OIDC_METADATA_URL`                                                                          |
+| `entra.staffIssuer`                                     | `ENTRA_STAFF_ISSUER`                                         | No†        | Workforce (staff) tenant exact `iss`; must differ from the customer issuer                                                                           |
+| `entra.staffAudience`                                   | `ENTRA_STAFF_AUDIENCE`                                       | No†        | Workforce tenant exact `aud`; wildcards rejected                                                                                                     |
+| `entra.staffOidcMetadataUrl`                            | `ENTRA_STAFF_OIDC_METADATA_URL`                              | No†        | Workforce tenant OIDC discovery URL                                                                                                                  |
+| `entra.issuer`                                          | `ENTRA_ISSUER`                                               | Deprecated | Fallback for `ENTRA_USER_ISSUER` for one release                                                                                                     |
+| `entra.audience`                                        | `ENTRA_AUDIENCE`                                             | Deprecated | Fallback for `ENTRA_USER_AUDIENCE` for one release                                                                                                   |
+| `entra.oidcMetadataUrl`                                 | `ENTRA_OIDC_METADATA_URL`                                    | Deprecated | Fallback for `ENTRA_USER_OIDC_METADATA_URL` for one release                                                                                          |
+| `adminRoutes.enabled`                                   | `ADMIN_ROUTES_ENABLED`                                       | No         | Boolean, default `false`; roll-back switch for the `/v1/admin` routes (consumed when they are registered)                                            |
+| `adminRoutes.facetCacheTtlSeconds`                      | `ADMIN_FACET_CACHE_TTL_SECONDS`                              | No         | Non-negative integer seconds, default `300`; in-process cache lifetime of the catch-entry filter vocabularies                                        |
+| `adminRoutes.exportMaxRows`                             | `EXPORT_MAX_ROWS`                                            | No         | Non-negative integer, default `50000`; most rows a staff CSV export may hold (over it: `422 EXPORT_TOO_LARGE`)                                       |
+| `audit.outboxEnabled`                                   | `AUDIT_OUTBOX_ENABLED`                                       | No         | Boolean, default `false`; turns on audit event emission (outbox writes and relay). Keep `false` until the User Profile Service audit endpoint exists |
+| `audit.relayPollIntervalMs`                             | `AUDIT_RELAY_POLL_INTERVAL_MS`                               | No         | Non-negative integer, default `5000`; how often the relay looks for due events                                                                       |
+| `audit.relayBatchSize`                                  | `AUDIT_RELAY_BATCH_SIZE`                                     | No         | Non-negative integer, default `100`; events per delivery request (downstream limit 500)                                                              |
+| `audit.relayRequestTimeoutMs`                           | `AUDIT_RELAY_REQUEST_TIMEOUT_MS`                             | No         | Non-negative integer, default `5000`; timeout of one delivery request                                                                                |
+| `audit.relayBackoffBaseMs`                              | `AUDIT_RELAY_BACKOFF_BASE_MS`                                | No         | Non-negative integer, default `5000`; first retry delay, doubled on each further failure                                                             |
+| `audit.relayBackoffMaxMs`                               | `AUDIT_RELAY_BACKOFF_MAX_MS`                                 | No         | Non-negative integer, default `300000`; longest retry delay                                                                                          |
+| `audit.alertOldestPendingMinutes`                       | `AUDIT_ALERT_OLDEST_PENDING_MINUTES`                         | No         | Non-negative integer, default `15`; an undelivered event older than this raises the outbox alert                                                     |
+| `authorization.userProfileBaseUrl`                      | `USER_PROFILE_SERVICE_URL`                                   | No         | Base URL of the User Profile Service for display-name lookup (migration) and audit relay; https required                                             |
+| `authorization.userProfileServiceToken`                 | `USER_PROFILE_SERVICE_TOKEN`                                 | No         | Sensitive service bearer token for the lookups above; never logged                                                                                   |
+| `migration.referenceDataBearerToken`                    | `BACKFILL_REFERENCE_DATA_BEARER_TOKEN`                       | No         | Sensitive bearer token used only by the migration scripts to read vessel admin ports; never logged                                                   |
+| `entra.allowedAlgorithms`                               | `ENTRA_ALLOWED_ALGORITHMS`                                   | No         | Comma-separated allow-list; default and only supported value `RS256`                                                                                 |
+| `entra.userIdClaim`                                     | `ENTRA_USER_ID_CLAIM`                                        | Yes        | Single claim name (for example `oid`); no fallback claim                                                                                             |
+| `entra.metadataRefreshIntervalSeconds`                  | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Yes        | Seconds; normal metadata/JWKS refresh policy                                                                                                         |
+| `entra.minimumRefreshIntervalSeconds`                   | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Yes        | Seconds; minimum gap between refresh attempts; must not exceed the refresh interval                                                                  |
+| `entra.requestTimeoutMs`                                | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Yes        | Milliseconds; OIDC metadata and JWKS requests                                                                                                        |
+| `authorization.serviceId`                               | `AUTHORIZATION_SERVICE_ID`                                   | No         | Default `catch-recording`; lower-case kebab-case                                                                                                     |
+| `authorization.userRolesUrlTemplate`                    | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | Yes        | Must contain `{entraObjectId}` exactly once, in the URL path                                                                                         |
+| `authorization.roleDefinitionsUrl`                      | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | Yes        | Must end with `/roles-definitions/services/<serviceId>`                                                                                              |
+| `authorization.userRoleCacheTtlSeconds`                 | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | No         | Seconds; default `300` (approved initial value); an expired entry is never used                                                                      |
+| `authorization.userRoleCacheMaximumEntries`             | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Yes        | Entries; bounds the user-role cache                                                                                                                  |
+| `authorization.roleDefinitionsCacheTtlSeconds`          | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Yes        | Seconds a snapshot is fresh                                                                                                                          |
+| `authorization.roleDefinitionsCacheMaximumStaleSeconds` | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Yes        | Seconds of **additional** use after the snapshot stops being fresh (total usable age = TTL + this value)                                             |
+| `authorization.userProfileRequestTimeoutMs`             | `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | No         | Milliseconds; default `2000` (mirrors the existing HTTP client policy)                                                                               |
+| `authorization.userProfileRetryCount`                   | `USER_PROFILE_SERVICE_RETRY_COUNT`                           | No         | Bounded transient (502/503/504) retries; default `1`; `0` disables retries                                                                           |
+| `authorization.userProfileRetryDelayMs`                 | `USER_PROFILE_SERVICE_RETRY_DELAY_MS`                        | No         | Milliseconds between retries; default `100`                                                                                                          |
+
+\* The customer tenant is required, set either through the `ENTRA_USER_*` names or the deprecated `ENTRA_*` names
+(a set `ENTRA_USER_*` value wins per value).
+
+† The staff tenant is optional but never partial: set all three `ENTRA_STAFF_*` values or none. With none set, staff
+access is disabled and every admin route returns `401`. Startup fails for a partial staff set, an incomplete
+customer tenant, or the same issuer used for both kinds (ADR 0002). Both tenants share `ENTRA_ALLOWED_ALGORITHMS`,
+`ENTRA_USER_ID_CLAIM`, the refresh intervals and `ENTRA_REQUEST_TIMEOUT_MS`.
 
 Decisions recorded:
 
@@ -612,9 +639,59 @@ Decisions recorded:
 - The mock User Profile Service needs no authentication at this stage; production service-to-service
   authentication remains a future production concern.
 
+## Admin UI Support metadata configuration (Step 03)
+
+- `CHANNEL_CLIENT_MAP` (JSON object, default `{}`) maps a validated client registration id (`azp`, falling back
+  to `appid`, from the access token) to the channels that client may use, for example
+  `{"<client-id>": {"permitted": ["web"], "default": "web"}}`. The channel is never taken from the request
+  alone: a client may request only a permitted channel (otherwise 422 `CHANNEL_NOT_PERMITTED`), and an unmapped
+  client defaults to `app` only. Validated at start-up; a malformed map prevents start.
+- `LATE_SUBMISSION_THRESHOLD_DAYS` (non-negative integer, default unset). A record is late when its first
+  submission is more than this many whole days after `trip.dateEnded`, measured against the business date in
+  the business timezone. Unset means no record is ever late. The result is stored on the record at first
+  submission and is never recomputed.
+- The PRD's `createdBy` object is stored as `createdBySnapshot` because the root `createdBy` field is an
+  existing owner-id string used by the fisher contract; the submission snapshot artifact also carries it.
+- The automatic `COMPLETED` history event is attributed to a `system` actor (assumption to be confirmed).
+- `amendmentReason` is relaxed from 1–200 letters/digits/spaces to 1–500 characters without control characters.
+
+## Admin UI Support search and detail (Step 04)
+
+- `/v1/admin/catch-records` and `/v1/admin/catch-records/{reference}` are registered only when
+  `ADMIN_ROUTES_ENABLED` is `true` (default `false`) and need a staff token holding `catch-record.admin.read`.
+- Free-text terms are matched as a normalised contains (case, accents and punctuation ignored) and need at
+  least 3 characters unless another filter is present (`400 SEARCH_TERM_TOO_SHORT`); a term made only of
+  punctuation counts as empty. Dates must be real `YYYY-MM-DD` dates (`400 INVALID_DATE`). `pageSize` defaults to
+  10 and is capped at 100.
+- Display statuses: `received` = first submission not late, `late` = first submission late, `amended` = more than
+  one submission. Submission 1 is labelled "Original record" and submission n is "Amendment (n-1)".
+- `weightKg` is the sum of the recorded retained, below-minimum and discarded weights; stored weight fields are
+  unchanged. `gear.category` is `null` until a category snapshot is stored.
+- List rows read the current stored record, so trip and vessel fields can reflect a draft amendment in
+  progress; the detail view always reads the immutable submission snapshot.
+- Search fields exist only on records committed after this change; the Step 07 back-fill must populate older records.
+
 ## Security and privacy
 
 No credential, token, access key, or secret key is introduced by this step (none was added — there is no
 new configuration at all). Nothing in this document reproduces a secret value; the local `floci` S3-
 emulator credentials referenced above are the well-known public dummy values used by that local tool, not
 a real secret, and are not reproduced here regardless.
+
+## Admin UI Support catch entries (Step 06)
+
+- `/v1/admin/catch-entries` needs `catch-record.admin.read-breakdown` and is registered with the other
+  `/v1/admin` routes only when `ADMIN_ROUTES_ENABLED` is `true`.
+- `catch-entries` is derived data: one document per (gear, catch) of the latest submitted version, written
+  right after the submission commits and replaced by an amendment. A failed refresh never fails the
+  submission; it is logged with the record id and repaired by the Step 07 rebuild. Records submitted before this
+  step have no entries until that rebuild.
+- Gears with no recorded catch and species not landed produce no entries. An entry's `weightKg` is the F-3.3
+  sum; a species without an FAO code cannot be matched by a species filter (it can be matched by name).
+- `species`, `gearType`, `port` and `adminPort` are contains filters resolved in memory against a cached list of
+  the distinct values already present in `catch-entries` (`ADMIN_FACET_CACHE_TTL_SECONDS`, default 300), then
+  applied as exact `$in` lists. A new value becomes searchable within one TTL. No Reference Data call is made.
+- `vessel` and `s` are resolved through the catch-record search fields to at most 5,000 record ids; more, or a
+  vocabulary filter matching more than 5,000 values, is `400 FILTER_TOO_BROAD`. A filter that matches nothing
+  returns an empty page. A `vessel`/`s` term under 3 characters needs a trip end range.
+- Ascending `tripEndDate` sort also flips the tie-break direction so one compound index serves both directions.

@@ -116,6 +116,34 @@ describe('#createGetVesselById', () => {
     }
   })
 
+  test('Should read the optional administration and admin port leniently', async () => {
+    const present = await createGetVesselById({
+      httpClient: fakeHttpClient({
+        status: 200,
+        body: validVesselBody({
+          administration: 'England',
+          adminPort: { code: 'PLY', name: 'Plymouth' }
+        })
+      })
+    })('vessel-1')
+    const malformed = await createGetVesselById({
+      httpClient: fakeHttpClient({
+        status: 200,
+        body: validVesselBody({ administration: 42, adminPort: { code: 1 } })
+      })
+    })('vessel-1')
+    const absent = await createGetVesselById({
+      httpClient: fakeHttpClient({ status: 200, body: validVesselBody() })
+    })('vessel-1')
+
+    expect(present.administration).toBe('England')
+    expect(present.adminPort).toEqual({ code: 'PLY', name: 'Plymouth' })
+    expect(malformed.administration).toBeNull()
+    expect(malformed.adminPort).toBeNull()
+    expect(absent.administration).toBeNull()
+    expect(absent.adminPort).toBeNull()
+  })
+
   test('Should ignore unknown extra fields rather than propagate them', async () => {
     const httpClient = fakeHttpClient({
       status: 200,

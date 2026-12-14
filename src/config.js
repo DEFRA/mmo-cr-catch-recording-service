@@ -2,6 +2,7 @@ import convict from 'convict'
 import convictFormatWithValidator from 'convict-format-with-validator'
 
 import { convictValidateMongoUri } from '#/common/helpers/convict/validate-mongo-uri.js'
+import { validateAdminMetadataConfig } from '#/common/helpers/convict/validate-admin-metadata-config.js'
 import { validateEntraAuthorizationConfig } from '#/common/helpers/convict/validate-entra-authorization-config.js'
 
 convict.addFormat(convictValidateMongoUri)
@@ -142,23 +143,142 @@ export const config = convict({
     default: 'Europe/London',
     env: 'BUSINESS_TIMEZONE'
   },
+  channelClientMap: {
+    doc: 'JSON object mapping an Entra client registration id (the `azp`/`appid` claim of the validated token) to `{ "permitted": ["web"|"app"|"helpline"|"automated", ...], "default": "<one of permitted>" }`. A client that is not mapped may only create `app` records. Must be non-empty when ADMIN_ROUTES_ENABLED is true.',
+    format: Object,
+    default: {},
+    env: 'CHANNEL_CLIENT_MAP'
+  },
+  lateSubmissionThresholdDays: {
+    doc: 'Whole days after the trip end date (Europe/London calendar date of the first submission) beyond which a first submission is flagged late. No default: while unset no record is ever late.',
+    format: 'nat',
+    default: null,
+    nullable: true,
+    env: 'LATE_SUBMISSION_THRESHOLD_DAYS'
+  },
+  adminRoutes: {
+    enabled: {
+      doc: 'Roll-back switch for the staff /v1/admin routes. Staff access also needs the ENTRA_STAFF_* tenant to be configured; with it unset every admin route returns 401.',
+      format: Boolean,
+      default: false,
+      env: 'ADMIN_ROUTES_ENABLED'
+    },
+    facetCacheTtlSeconds: {
+      doc: 'How long (seconds) the in-process vocabularies behind the catch-entry species, gear type, port and admin port contains filters are cached.',
+      format: 'nat',
+      default: 300,
+      env: 'ADMIN_FACET_CACHE_TTL_SECONDS'
+    },
+    exportMaxRows: {
+      doc: 'The most rows a staff CSV export may contain. A filter matching more rows is refused with 422 EXPORT_TOO_LARGE; the file itself is also hard-limited to this many rows.',
+      format: 'nat',
+      default: 50_000,
+      env: 'EXPORT_MAX_ROWS'
+    }
+  },
+  audit: {
+    outboxEnabled: {
+      doc: 'Turns on audit event emission: lifecycle, artifact-download and export events are written to the audit-outbox collection and delivered to the User Profile Service. Keep false until its POST /v1/audit-events endpoint and USER_PROFILE_SERVICE_TOKEN exist; while false nothing is written.',
+      format: Boolean,
+      default: false,
+      env: 'AUDIT_OUTBOX_ENABLED'
+    },
+    relayPollIntervalMs: {
+      doc: 'How often (milliseconds) the outbox relay looks for audit events due for delivery',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_POLL_INTERVAL_MS'
+    },
+    relayBatchSize: {
+      doc: 'Most audit events sent to the User Profile Service in one request (its limit is 500)',
+      format: 'nat',
+      default: 100,
+      env: 'AUDIT_RELAY_BATCH_SIZE'
+    },
+    relayRequestTimeoutMs: {
+      doc: 'Timeout in milliseconds for one audit delivery request',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_REQUEST_TIMEOUT_MS'
+    },
+    relayBackoffBaseMs: {
+      doc: 'First retry delay in milliseconds after a failed delivery; it doubles on each further failure',
+      format: 'nat',
+      default: 5000,
+      env: 'AUDIT_RELAY_BACKOFF_BASE_MS'
+    },
+    relayBackoffMaxMs: {
+      doc: 'Longest retry delay in milliseconds between delivery attempts of one audit event',
+      format: 'nat',
+      default: 300_000,
+      env: 'AUDIT_RELAY_BACKOFF_MAX_MS'
+    },
+    alertOldestPendingMinutes: {
+      doc: 'An undelivered audit event older than this many minutes is reported as an alert condition (PRD §7: 15)',
+      format: 'nat',
+      default: 15,
+      env: 'AUDIT_ALERT_OLDEST_PENDING_MINUTES'
+    }
+  },
   entra: {
+    userIssuer: {
+      doc: 'Exact expected customer (fisher) tenant access-token issuer (the `iss` claim). Falls back to the deprecated ENTRA_ISSUER. Wildcards are rejected.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_ISSUER'
+    },
+    userAudience: {
+      doc: 'Exact expected customer (fisher) tenant access-token audience (the `aud` claim). Falls back to the deprecated ENTRA_AUDIENCE.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_AUDIENCE'
+    },
+    userOidcMetadataUrl: {
+      doc: 'OpenID Connect metadata URL of the customer (fisher) tenant. Falls back to the deprecated ENTRA_OIDC_METADATA_URL.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_USER_OIDC_METADATA_URL'
+    },
+    staffIssuer: {
+      doc: 'Exact expected workforce (staff) tenant access-token issuer. Set all three ENTRA_STAFF_* values or none: none disables staff access. Must differ from the customer issuer.',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_ISSUER'
+    },
+    staffAudience: {
+      doc: 'Exact expected workforce (staff) tenant access-token audience (the `aud` claim)',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_AUDIENCE'
+    },
+    staffOidcMetadataUrl: {
+      doc: 'OpenID Connect metadata URL of the workforce (staff) tenant, the only source of its `jwks_uri`',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'ENTRA_STAFF_OIDC_METADATA_URL'
+    },
     issuer: {
-      doc: 'Exact expected Entra External ID access-token issuer (the `iss` claim). Wildcards are rejected.',
+      doc: 'Deprecated, use ENTRA_USER_ISSUER (fallback kept for one release). Exact expected Entra External ID access-token issuer (the `iss` claim). Wildcards are rejected.',
       format: String,
       nullable: true,
       default: testValue('https://login.entra.test.invalid/test-tenant/v2.0'),
       env: 'ENTRA_ISSUER'
     },
     audience: {
-      doc: 'Exact expected access-token audience (the `aud` claim) identifying the Catch Recording API. Wildcards are rejected.',
+      doc: 'Deprecated, use ENTRA_USER_AUDIENCE (fallback kept for one release). Exact expected access-token audience (the `aud` claim) identifying the Catch Recording API. Wildcards are rejected.',
       format: String,
       nullable: true,
       default: testValue('api://catch-recording-test'),
       env: 'ENTRA_AUDIENCE'
     },
     oidcMetadataUrl: {
-      doc: 'OpenID Connect metadata (discovery) document URL, the only source of the `jwks_uri`',
+      doc: 'Deprecated, use ENTRA_USER_OIDC_METADATA_URL (fallback kept for one release). OpenID Connect metadata (discovery) document URL, the only source of the `jwks_uri`',
       format: String,
       nullable: true,
       default: testValue(
@@ -270,6 +390,21 @@ export const config = convict({
       format: 'nat',
       default: 100,
       env: 'USER_PROFILE_SERVICE_RETRY_DELAY_MS'
+    },
+    userProfileBaseUrl: {
+      doc: 'Base URL of the User Profile Service for service-credential calls (user display-name snapshots for the metadata back-fill). Must be https (http only for localhost).',
+      format: String,
+      nullable: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_URL'
+    },
+    userProfileServiceToken: {
+      doc: 'Service credential for the User Profile Service snapshot lookup, audit ingestion and grant validation. Secret: never logged or stored.',
+      format: String,
+      nullable: true,
+      sensitive: true,
+      default: null,
+      env: 'USER_PROFILE_SERVICE_TOKEN'
     }
   },
   referenceData: {
@@ -304,6 +439,16 @@ export const config = convict({
       format: 'nat',
       default: 100,
       env: 'REFERENCE_DATA_SERVICE_RETRY_DELAY_MS'
+    }
+  },
+  migration: {
+    referenceDataBearerToken: {
+      doc: 'Operator-supplied bearer token the one-off migration scripts use to read vessel administrative data from the Reference Data Service (the scripts have no inbound caller). Secret: set for that process only; never stored, logged or committed.',
+      format: String,
+      nullable: true,
+      sensitive: true,
+      default: null,
+      env: 'BACKFILL_REFERENCE_DATA_BEARER_TOKEN'
     }
   },
   catchArtifacts: {
@@ -349,3 +494,4 @@ export const isLocalRuntime =
   config.get('cdpEnvironment') === 'local' && !isProduction
 
 validateEntraAuthorizationConfig(config.get(), { isLocalRuntime })
+validateAdminMetadataConfig(config.get())

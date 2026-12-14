@@ -7,6 +7,7 @@ import {
   authorizerUnavailableError,
   missingMappingError
 } from '#/authorization/authorization-errors.js'
+import { CallerKind } from '#/authentication/entra/entra-tenants.js'
 import { AuthorizationOutcome } from '#/authorization/capability-authorizer.js'
 import { readRouteAuthorization } from '#/authorization/protected-route.js'
 
@@ -27,20 +28,40 @@ function reportMissingMapping(server) {
 
 const isProtected = (route) => Boolean(route.settings.auth)
 
+function usesOnlyEntraStrategy(route) {
+  const strategies = route.settings.auth.strategies ?? []
+
+  return strategies.length === 1 && strategies[0] === ENTRA_AUTH_STRATEGY
+}
+
+const isVesselParamMissing = (route, vesselIdParam) =>
+  vesselIdParam !== undefined && !route.path.includes(`{${vesselIdParam}}`)
+
+// A route shared with staff checks the staff capability for a staff caller
+function selectCapability(user, { capability, staffCapability }) {
+  return user?.kind === CallerKind.STAFF && staffCapability
+    ? staffCapability
+    : capability
+}
+
 function describeInvalidRoutes(server) {
   return server
     .table()
     .filter((route) => isProtected(route))
     .filter((route) => {
-      const { capability, vesselIdParam } = readRouteAuthorization(route)
-      const strategies = route.settings.auth.strategies ?? []
+      const {
+        capability,
+        vesselIdParam,
+        additionalCapabilitiesValid,
+        staffCapabilityValid
+      } = readRouteAuthorization(route)
 
       return (
         !capability ||
-        strategies.length !== 1 ||
-        strategies[0] !== ENTRA_AUTH_STRATEGY ||
-        (vesselIdParam !== undefined &&
-          !route.path.includes(`{${vesselIdParam}}`))
+        !additionalCapabilitiesValid ||
+        !staffCapabilityValid ||
+        !usesOnlyEntraStrategy(route) ||
+        isVesselParamMissing(route, vesselIdParam)
       )
     })
     .map((route) => `${route.method.toUpperCase()} ${route.path}`)
@@ -89,7 +110,10 @@ export const capabilityEnforcement = {
           return h.continue
         }
 
-        const { capability, vesselIdParam } = readRouteAuthorization(request)
+        const authorization = readRouteAuthorization(request)
+        const { vesselIdParam, additionalCapabilities } = authorization
+        const user = getAuthenticatedUser(request)
+        const capability = selectCapability(user, authorization)
         if (!capability) {
           reportMissingMapping(server)
           throw missingMappingError()
@@ -107,13 +131,17 @@ export const capabilityEnforcement = {
           throw authorizerUnavailableError()
         }
 
-        const decision = await server.capabilityAuthorizer.authorize(
-          getAuthenticatedUser(request),
-          capability,
-          { vesselId, correlationId: getTraceId() }
-        )
-        if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
-          throw authorizationDecisionError(decision)
+        // Every required capability must be granted; the first refusal ends the request
+        let decision
+        for (const required of [capability, ...additionalCapabilities]) {
+          decision = await server.capabilityAuthorizer.authorize(
+            user,
+            required,
+            { vesselId, correlationId: getTraceId() }
+          )
+          if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
+            throw authorizationDecisionError(decision)
+          }
         }
 
         request.plugins[PLUGIN_NAME] = { decision }

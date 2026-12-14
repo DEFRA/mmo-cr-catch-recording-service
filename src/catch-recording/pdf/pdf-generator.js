@@ -1,5 +1,7 @@
 import PDFDocument from 'pdfkit'
 
+import { channelLabel } from '#/catch-recording/domain/history-presentation.js'
+
 /**
  * `PDFGenerator`: produces the version-specific submission receipt from an immutable canonical
  * snapshot only. Never loads mutable database state, never calls the Reference Data Service, never
@@ -96,6 +98,39 @@ function formatDateTime(value) {
   }
   const pad = (n) => String(n).padStart(2, '0')
   return `${pad(parsed.getUTCDate())}/${pad(parsed.getUTCMonth() + 1)}/${parsed.getUTCFullYear()} ${pad(parsed.getUTCHours())}:${pad(parsed.getUTCMinutes())}`
+}
+
+/** What a fisher sees in place of a staff member's name (Admin UI Support F-5.4). */
+const STAFF_AMENDER_LABEL = 'MMO staff'
+
+function describeAmender(amender) {
+  if (!amender) {
+    return null
+  }
+  return amender.kind === 'staff'
+    ? STAFF_AMENDER_LABEL
+    : (amender.displayName ?? null)
+}
+
+/**
+ * The submission-attribution cells (Admin UI Support F-4.6), read only from the immutable snapshot. A
+ * field that an older snapshot does not carry resolves to `null`, which the receipt renders as
+ * `Not provided`. A staff amendment never shows the staff member's name.
+ *
+ * @param {object} snapshot
+ * @returns {{ submissionSource: string|null, submitterName: string|null, amendedBy: string|null,
+ *   amendedAt: string|null }}
+ */
+export function describeSubmissionAttribution(snapshot) {
+  const amendment = snapshot?.amendment
+  const amender = amendment?.amendedBy
+
+  return {
+    submissionSource: channelLabel(snapshot?.channel),
+    submitterName: snapshot?.createdBySnapshot?.displayName ?? null,
+    amendedBy: describeAmender(amender),
+    amendedAt: amendment?.amendedAt ?? null
+  }
 }
 
 function formatWeight(value, unit = '') {
@@ -258,7 +293,7 @@ function writeCatchTable(doc, snapshot, maxRenderedItems) {
         `${formatValue(entry?.faoCodeSnapshot)} - ${formatValue(entry?.nameSnapshot)}`,
         formatWeight(entry?.weightAboveMinimumKg),
         formatWeight(entry?.weightBelowMinimumKg),
-        formatWeight(entry?.retainedWeightKg)
+        formatWeight(entry?.weightAboveMinimumKg)
       ])
     })
   })
@@ -290,9 +325,10 @@ function writeAmendmentDetails(doc, snapshot) {
     ]
   ]
   if (amended) {
+    const attribution = describeSubmissionAttribution(snapshot)
     rows.push([
-      ['Amended Date/Time', formatDateTime(snapshot?.submittedAt)],
-      ['Amended By', snapshot?.submittedBy]
+      ['Amended Date/Time', formatDateTime(attribution.amendedAt)],
+      ['Amended By', attribution.amendedBy]
     ])
   }
   writeFieldRows(doc, rows)
@@ -339,6 +375,7 @@ function writeTripDetails(doc, snapshot) {
 }
 
 function writeSubmissionDetails(doc, snapshot) {
+  const attribution = describeSubmissionAttribution(snapshot)
   writeHeading(doc, 'Submission Details', { separator: true })
   writeFieldRows(doc, [
     [
@@ -346,8 +383,8 @@ function writeSubmissionDetails(doc, snapshot) {
       ['Receipt Date/Time', formatDateTime(snapshot?.submittedAt)]
     ],
     [
-      ['Submission Source', snapshot?.submissionSource],
-      ['Submitter Name', snapshot?.submitter?.name]
+      ['Submission Source', attribution.submissionSource],
+      ['Submitter Name', attribution.submitterName]
     ],
     [['Submitter Address', snapshot?.submitter?.address]]
   ])

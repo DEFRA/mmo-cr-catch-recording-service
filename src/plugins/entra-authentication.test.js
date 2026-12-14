@@ -102,8 +102,8 @@ describe('#entraAuthentication', () => {
 
     expect(response.statusCode).toBe(200)
     expect(response.result).toEqual({
-      user: { userId: TEST_USER_ID },
-      credentials: { userId: TEST_USER_ID },
+      user: { userId: TEST_USER_ID, kind: 'user', clientId: null },
+      credentials: { userId: TEST_USER_ID, kind: 'user', clientId: null },
       artifacts: null
     })
   })
@@ -145,7 +145,9 @@ describe('#entraAuthentication', () => {
       payload: { userId: 'attacker-from-body', oid: 'attacker-from-body' }
     })
 
-    expect(response.result).toEqual({ user: { userId: TEST_USER_ID } })
+    expect(response.result).toEqual({
+      user: { userId: TEST_USER_ID, kind: 'user', clientId: null }
+    })
   })
 
   test('Should keep concurrent requests isolated to their own identity', async () => {

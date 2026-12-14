@@ -20,7 +20,8 @@ export function getCatchHistoryCollection(db) {
 }
 
 /**
- * Creates the one index required by the approved Step 10 access pattern. Idempotent — safe to call on
+ * Creates the indexes required by the approved Step 10 access pattern and the additive Admin UI Support
+ * timeline indexes (below). Idempotent — safe to call on
  * every server start (mirrors `ensureCatchRecordIndexes` in `catch-record-collection.js`).
  *
  * Index: `{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }` — backs
@@ -39,4 +40,12 @@ export async function ensureCatchHistoryIndexes(db) {
     timestamp: 1,
     _id: 1
   })
+
+  // Admin UI Support (additive): the admin timeline reads by record only, ordered by the allocated
+  // sequence (unique where present - legacy events have none) or, for legacy events, by timestamp.
+  await collection.createIndex(
+    { catchRecordId: 1, sequence: 1 },
+    { unique: true, partialFilterExpression: { sequence: { $exists: true } } }
+  )
+  await collection.createIndex({ catchRecordId: 1, timestamp: 1, _id: 1 })
 }

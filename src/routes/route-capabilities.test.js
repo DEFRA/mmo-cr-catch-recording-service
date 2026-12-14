@@ -4,7 +4,7 @@ import {
   allowedDecision,
   registerStubAuthorization
 } from '#/authorization/authorization-test-fixtures.js'
-import { Capability } from '#/authorization/capabilities.js'
+import { AdminCapability, Capability } from '#/authorization/capabilities.js'
 import {
   AuthorizationOutcome,
   createCapabilityAuthorizer,
@@ -127,6 +127,170 @@ describe('endpoint-to-capability mapping', () => {
     )
   })
 
+  describe('a route that needs more than one capability', () => {
+    const exportRoute = () => ({
+      method: 'GET',
+      path: '/two-capabilities',
+      options: protectedRoute({
+        capability: AdminCapability.EXPORT,
+        additionalCapabilities: [AdminCapability.READ_BREAKDOWN]
+      }),
+      handler: () => 'ok'
+    })
+
+    test('Should carry every required capability identifier as route metadata', async () => {
+      const { server } = await createServer({ routes: [exportRoute()] })
+
+      expect(server.table()[0].settings.app).toMatchObject({
+        requiredCapabilityId: 'catch-record.admin.export',
+        additionalCapabilityIds: ['catch-record.admin.read-breakdown']
+      })
+    })
+
+    test('Should grant only when every capability is granted, checking them in order', async () => {
+      const { server, authorize } = await createServer({
+        routes: [exportRoute()]
+      })
+
+      const response = await server.inject({
+        url: '/two-capabilities',
+        headers: BEARER
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(authorize.mock.calls.map((call) => call[1].capabilityId)).toEqual([
+        'catch-record.admin.export',
+        'catch-record.admin.read-breakdown'
+      ])
+    })
+
+    test('Should refuse, without running the handler, when the second capability is denied', async () => {
+      const { server } = await createServer({
+        routes: [exportRoute()],
+        authorize: async (_user, capability) =>
+          capability.capabilityId === 'catch-record.admin.read-breakdown'
+            ? {
+                outcome: AuthorizationOutcome.DENIED,
+                reason: DenialReason.CAPABILITY_NOT_GRANTED
+              }
+            : allowedDecision
+      })
+
+      const response = await server.inject({
+        url: '/two-capabilities',
+        headers: BEARER
+      })
+
+      expect(response.statusCode).toBe(403)
+    })
+
+    test('Should refuse to start when an additional capability is outside the catalogue', async () => {
+      const route = exportRoute()
+      route.options.app.additionalCapabilityIds = ['catch-record.not-approved']
+      const { server } = await createServer({ routes: [route] })
+
+      await expect(server.initialize()).rejects.toThrow(
+        /without a valid capability mapping: GET \/two-capabilities/
+      )
+    })
+  })
+
+  describe('staff access to the amendment routes', () => {
+    const STAFF_BEARER = { authorization: 'Bearer staff-token' }
+    const amendRoutes = [
+      ['PUT', '/v1/catch-records/r-1'],
+      ['PATCH', '/v1/catch-records/r-1'],
+      ['POST', '/v1/catch-records/r-1/submission'],
+      ['POST', '/v1/catch-records/r-1/edit-start']
+    ]
+
+    test.each(amendRoutes)(
+      'Should evaluate %s %s for a staff caller against admin.amend',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+        authorize.mockResolvedValue({
+          outcome: AuthorizationOutcome.DENIED,
+          reason: DenialReason.CAPABILITY_NOT_GRANTED
+        })
+
+        const response = await server.inject({
+          method,
+          url,
+          headers: STAFF_BEARER,
+          payload: { garbage: true }
+        })
+
+        expect(response.statusCode).toBe(403)
+        expect(authorize.mock.calls[0][0].kind).toBe('staff')
+        expect(authorize.mock.calls[0][1].capabilityId).toBe(
+          'catch-record.admin.amend'
+        )
+      }
+    )
+
+    test.each(amendRoutes)(
+      'Should keep evaluating %s %s for a fisher against its own capability',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+
+        await server.inject({
+          method,
+          url,
+          headers: BEARER,
+          payload: { garbage: true }
+        })
+
+        expect(authorize.mock.calls[0][1].capabilityId).not.toBe(
+          'catch-record.admin.amend'
+        )
+      }
+    )
+
+    test.each([
+      ['POST', '/v1/catch-records'],
+      ['DELETE', '/v1/catch-records/r-1'],
+      ['GET', '/v1/catch-records/r-1']
+    ])(
+      'Should leave %s %s on its fisher capability for staff, so it is refused',
+      async (method, url) => {
+        const { server, authorize } = await createServer({
+          routes: catchRecords
+        })
+        await server.initialize()
+
+        await server.inject({ method, url, headers: STAFF_BEARER })
+
+        expect(authorize.mock.calls[0][1].capabilityId).toMatch(
+          /^catch-record\.(create|update|read)$/
+        )
+      }
+    )
+
+    test('Should refuse to start when a staff capability is outside the catalogue', async () => {
+      const route = {
+        method: 'POST',
+        path: '/bad-staff-capability',
+        options: protectedRoute({
+          capability: Capability.UPDATE,
+          staffCapability: AdminCapability.AMEND
+        }),
+        handler: () => 'ok'
+      }
+      route.options.app.staffCapabilityId = 'catch-record.not-approved'
+      const { server } = await createServer({ routes: [route] })
+
+      await expect(server.initialize()).rejects.toThrow(
+        /without a valid capability mapping: POST \/bad-staff-capability/
+      )
+    })
+  })
+
   test('Should no longer expose the deprecated completion route', async () => {
     const { server } = await createServer({ routes: catchRecords })
 
@@ -162,7 +326,7 @@ describe('endpoint-to-capability mapping', () => {
       expect(response.statusCode).toBe(403)
       expect(authorize).toHaveBeenCalledTimes(1)
       const [user, capability, options] = authorize.mock.calls[0]
-      expect(user).toEqual({ userId: 'owner-1' })
+      expect(user).toEqual({ userId: 'owner-1', kind: 'user', clientId: null })
       expect(capability.capabilityId).toBe(capabilityId)
       expect(options.vesselId).toBeUndefined()
     }

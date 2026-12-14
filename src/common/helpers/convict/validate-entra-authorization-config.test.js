@@ -101,6 +101,110 @@ describe('#validateEntraAuthorizationConfig', () => {
     })
   })
 
+  describe('workforce (staff) tenant', () => {
+    const STAFF = {
+      staffIssuer: 'https://login.workforce.test.invalid/staff/v2.0',
+      staffAudience: 'api://catch-recording-staff',
+      staffOidcMetadataUrl:
+        'https://login.workforce.test.invalid/staff/v2.0/.well-known/openid-configuration'
+    }
+
+    test('Should accept a complete staff tenant alongside the user tenant', () => {
+      expect(() =>
+        validateEntraAuthorizationConfig(withEntra(STAFF), deployed)
+      ).not.toThrow()
+    })
+
+    test('Should accept the ENTRA_USER_* names instead of the deprecated names', () => {
+      const value = withEntra({
+        userIssuer: 'https://login.entra.test.invalid/user/v2.0',
+        userAudience: 'api://user',
+        userOidcMetadataUrl: 'https://login.entra.test.invalid/user/oidc'
+      })
+      value.entra.issuer = null
+      value.entra.audience = null
+      value.entra.oidcMetadataUrl = null
+
+      expect(() =>
+        validateEntraAuthorizationConfig(value, deployed)
+      ).not.toThrow()
+    })
+
+    test('Should prefer a set ENTRA_USER_* value over the deprecated name', () => {
+      const value = withEntra({ userAudience: 'api://*' })
+
+      expect(() => validateEntraAuthorizationConfig(value, deployed)).toThrow(
+        'entra.audience must not contain surrounding whitespace or wildcard characters'
+      )
+    })
+
+    test.each([['staffIssuer'], ['staffAudience'], ['staffOidcMetadataUrl']])(
+      'Should reject a partial staff tenant missing %s',
+      (missing) => {
+        const value = withEntra({ ...STAFF, [missing]: null })
+
+        expect(() => validateEntraAuthorizationConfig(value, deployed)).toThrow(
+          'must be all set or all unset'
+        )
+      }
+    )
+
+    test('Should reject a partial staff tenant even for local runtime', () => {
+      const value = withEntra({ staffIssuer: STAFF.staffIssuer })
+
+      expect(() => validateEntraAuthorizationConfig(value, local)).toThrow(
+        'must be all set or all unset'
+      )
+    })
+
+    test('Should reject the same issuer for both kinds without echoing it', () => {
+      const value = withEntra({
+        ...STAFF,
+        staffIssuer: validConfig().entra.issuer
+      })
+
+      expect(() => validateEntraAuthorizationConfig(value, deployed)).toThrow(
+        'entra.staffIssuer must differ from the user tenant issuer'
+      )
+      expect(() =>
+        validateEntraAuthorizationConfig(value, deployed)
+      ).not.toThrow(/test-tenant/)
+    })
+
+    test.each([
+      ['staffIssuer', 'https://login.workforce.test.invalid/*/v2.0'],
+      ['staffAudience', '*'],
+      ['staffOidcMetadataUrl', 'http://login.workforce.test.invalid/oidc']
+    ])('Should reject an invalid %s', (field, value) => {
+      const config = withEntra({ ...STAFF, [field]: value })
+
+      expect(() => validateEntraAuthorizationConfig(config, deployed)).toThrow(
+        `entra.${field}`
+      )
+    })
+
+    test('Should fail startup when the user tenant is incomplete even if a staff tenant is set', () => {
+      const value = withEntra({ ...STAFF, audience: null })
+
+      expect(() => validateEntraAuthorizationConfig(value, deployed)).toThrow(
+        'entra.audience must be a non-empty string'
+      )
+    })
+
+    test('Should not tolerate a lone staff tenant as an unconfigured local runtime', () => {
+      const value = validConfig()
+      Object.assign(value.entra, STAFF, {
+        issuer: null,
+        audience: null,
+        oidcMetadataUrl: null
+      })
+
+      expect(() => validateEntraAuthorizationConfig(value, local)).toThrow(
+        'entra.issuer must be a non-empty string'
+      )
+    })
+  })
+
   describe('invalid Entra configuration', () => {
     test.each([
       ['issuer', null],

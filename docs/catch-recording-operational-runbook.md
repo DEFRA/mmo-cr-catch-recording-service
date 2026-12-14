@@ -74,6 +74,88 @@ and outbound dependency call carries the CDP tracing header (`tracing.header`, d
 complete skipper payloads, PDF content, or raw dependency responses (see `docs/configuration-decisions.md`
 → "Security and privacy").
 
+## Admin metadata migration (Admin UI Support)
+
+Records submitted before the Admin UI Support fields existed are back-filled by one-off, resumable scripts in
+`scripts/` (logic in `src/catch-recording/migration/`). They are **never run against production by
+development**; the release team runs them per environment. Every script prints one JSON report to stdout
+(progress goes to stderr) and exits non-zero when a record failed or a check failed.
+
+| Command                                     | Effect                                                                                                                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run migrate:preflight`                 | Read-only checks: case-colliding references, submitted-record count, missing snapshot metadata, owner display-name sample, trigram index estimate (always **Blocked**) |
+| `npm run migrate:backfill-admin-metadata`   | Fills only **absent** admin fields (creator snapshot, channel, late flag, receipt time, `submissions[]`, vessel admin port) and sets `adminMetadataVersion = 1`        |
+| `npm run migrate:backfill-history-sequence` | Optional: gives legacy history events a `sequence` from the record's `historySequence` counter                                                                         |
+| `npm run migrate:rebuild-catch-entries`     | Rebuilds the `catch-entries` read model from each record's latest submitted JSON snapshot (stale rows removed)                                                         |
+| `npm run migrate:reconcile`                 | Read-only reconciliation checks; its report is the release evidence                                                                                                    |
+
+Options (pass after `--`): `--dry-run` (report only, no writes), `--record <id>` (one record), `--after <id>`
+(resume after the last processed `_id`, reported as `lastId`), `--batch-size <1..1000>` (default 500) and, for
+reconcile, `--skip-snapshots`. A record is updated with a version-guarded `updateOne`, so a concurrent write is
+skipped (`skippedConcurrent`) and picked up on the next run; a per-record failure is isolated and reported by
+error name only. Re-running is always safe and never overwrites a live value.
+
+Environment (see `docs/configuration-decisions.md`): `MONGO_URI`/`MONGO_DATABASE` and `CATCH_ARTIFACTS_*` as the
+service; `USER_PROFILE_SERVICE_URL` + `USER_PROFILE_SERVICE_TOKEN` (creator display names; optional — unresolved
+names are reported as `displayNameUnresolved`); `BACKFILL_REFERENCE_DATA_BEARER_TOKEN` (vessel admin port;
+optional — reported as `vesselSnapshotUnavailable`).
+
+**Deployment order.**
+
+1. Deploy the release (new-field writers) with `ADMIN_ROUTES_ENABLED=false`.
+2. `migrate:preflight`; resolve any failure.
+3. `migrate:backfill-admin-metadata -- --dry-run`, review the report and gaps, then run it for real.
+4. Optionally `migrate:backfill-history-sequence`.
+5. `migrate:rebuild-catch-entries`.
+6. Re-run `migrate:backfill-admin-metadata` as a final pass so records submitted during the migration also carry
+   the marker (reconciliation check 1 depends on it).
+7. `migrate:reconcile`; store the output in `docs/catch-recording-release-evidence.md`.
+8. Set `ADMIN_ROUTES_ENABLED=true`.
+
+**Rollback.** Set `ADMIN_ROUTES_ENABLED=false` (and `AUDIT_OUTBOX_ENABLED=false` when the outbox exists). The
+migration is additive and non-destructive; a failed or interrupted run is simply re-run.
+
+**Known quirk.** Legacy history events sequenced by the back-fill receive numbers higher than events already
+sequenced by live writes; their `timestamp` remains the authority for chronology. Interrupted runs may leave
+gaps in `sequence`, never duplicates.
+
+## Audit outbox
+
+Audit events (Admin UI Support F-10, ADR 0004) are queued in the `audit-outbox` collection and relayed to the User
+Profile Service `POST /v1/audit-events`. Nothing is queued while `AUDIT_OUTBOX_ENABLED=false` (the default).
+
+**Enable only when** the User Profile Service audit endpoint is deployed, `USER_PROFILE_SERVICE_URL` (https) and
+`USER_PROFILE_SERVICE_TOKEN` are set, and its `202`/`207` response contract has been confirmed (the relay reads a
+`207` as `{ "results": [{ "eventId", "status": "accepted" | "duplicate" | ... }] }`; an unreadable `207` retries the
+whole batch). With the flag on but no URL or token, events are queued and the service logs
+`Audit outbox enabled but the User Profile Service URL or token is not set`.
+
+**Behaviour.** One instance at a time delivers (the `audit-outbox-relay` `mongo-locks` lock; it frees itself after
+about two minutes if an instance dies). Each cycle (`AUDIT_RELAY_POLL_INTERVAL_MS`) sends due entries oldest first in
+batches of `AUDIT_RELAY_BATCH_SIZE`; delivery is idempotent on `eventId`, so a restart or repeat is safe. A failed
+attempt is retried after `AUDIT_RELAY_BACKOFF_BASE_MS` doubling up to `AUDIT_RELAY_BACKOFF_MAX_MS`. Delivered
+entries are removed after 7 days. Ordering is best effort, not guaranteed.
+
+**Monitor.**
+
+| Signal                                                                  | Meaning                                                                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| log `audit-outbox-stats` (`pendingCount`, `oldestPendingAgeSeconds`)    | Written after a cycle that delivered or failed events                                           |
+| log `audit-outbox-oldest-pending-over-threshold` (error, `alert: true`) | **Alert:** the oldest undelivered event is older than `AUDIT_ALERT_OLDEST_PENDING_MINUTES` (15) |
+| metrics `AuditEventsDelivered`, `AuditDeliveryFailures`                 | Per-cycle counts; a sustained failure rate means the downstream or the credential is bad        |
+| log `audit-outbox-enqueue-failed` (`eventId`)                           | An event could not be queued; the catch operation succeeded but its audit event is missing      |
+| log `audit-relay-cycle-failed`                                          | The relay hit a database fault; the next cycle retries                                          |
+
+**Respond to the alert.** Check the downstream status and `USER_PROFILE_SERVICE_TOKEN`; `lastErrorCode` on the stuck
+`audit-outbox` entries (`HTTP_<status>`, `TIMEOUT`, `NETWORK`, `UNREADABLE_RESPONSE`, `REJECTED`) names the cause.
+Entries are retried indefinitely; they are never dropped. A **poison event** the downstream rejects holds back only
+itself when the downstream answers `207` per event, but a whole-batch failure (for example `400`) also delays the
+events batched with it - there is no dead-letter state, so this is covered by the oldest-pending alert. If one event
+is stuck, raise it with the User Profile Service team; do not delete it without an audit decision.
+
+**Rollback.** Set `AUDIT_OUTBOX_ENABLED=false`: emission and delivery stop; queued entries are kept and resume
+when it is turned on again.
+
 ## Known operational gaps
 
 See `docs/catch-recording-known-risks.md` for the confirmed gaps (performance targets, retention/

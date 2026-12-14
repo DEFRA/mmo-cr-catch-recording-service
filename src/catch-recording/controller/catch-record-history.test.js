@@ -59,7 +59,11 @@ function buildFakeDb({ record, historyDocuments = [] }) {
   const historyCollection = {
     find: vi.fn((filter) => {
       const matches = historyDocuments.filter((document) =>
-        Object.entries(filter).every(([key, value]) => document[key] === value)
+        Object.entries(filter).every(([key, value]) =>
+          value?.$nin
+            ? !value.$nin.includes(document[key])
+            : document[key] === value
+        )
       )
       return {
         sort: () => ({
@@ -129,6 +133,30 @@ describe('#getCatchRecordHistory', () => {
       actor: OWNER_USER_ID,
       section: 'trip'
     })
+  })
+
+  test('hides system and staff-only events from the fisher history', async () => {
+    const db = buildFakeDb({
+      record: catchRecordDocument({ numberOfSubmissions: 1 }),
+      historyDocuments: [
+        historyDocument({ _id: 'event-1', eventType: 'SUBMITTED' }),
+        historyDocument({
+          _id: 'event-2',
+          eventType: 'COMPLETED',
+          actorUserId: 'system'
+        }),
+        historyDocument({ _id: 'event-3', eventType: 'NOTE_ADDED' })
+      ]
+    })
+
+    const result = await getCatchRecordHistory({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: RECORD_ID,
+      limit: 20
+    })
+
+    expect(result.events.map((event) => event.eventType)).toEqual(['SUBMITTED'])
   })
 
   test('includes submissionNumber only when the event carries it', async () => {
@@ -297,5 +325,121 @@ describe('#getCatchRecordHistory', () => {
     expect(Object.isFrozen(result)).toBe(true)
     expect(Object.isFrozen(result.events)).toBe(true)
     expect(Object.isFrozen(result.events[0])).toBe(true)
+  })
+})
+
+describe('#getCatchRecordHistory (staff attribution and pagination)', () => {
+  function buildPagedDb({ record, historyDocuments }) {
+    const matching = (filter) =>
+      historyDocuments.filter(
+        (document) =>
+          document.catchRecordId === filter.catchRecordId &&
+          document.ownerUserId === filter.ownerUserId &&
+          !filter.eventType?.$nin?.includes(document.eventType)
+      )
+
+    const historyCollection = {
+      find: vi.fn((filter) => {
+        const state = { skip: 0 }
+        const cursor = {
+          sort: () => cursor,
+          skip: (value) => {
+            state.skip = value
+            return cursor
+          },
+          limit: (limit) => ({
+            toArray: async () =>
+              matching(filter).slice(state.skip, state.skip + limit)
+          })
+        }
+        return cursor
+      }),
+      countDocuments: vi.fn(async (filter) => matching(filter).length)
+    }
+    const collections = {
+      'catch-records': { findOne: vi.fn(async () => record) },
+      'catch-record-history': historyCollection
+    }
+    return { collection: (name) => collections[name] }
+  }
+
+  const events = Array.from({ length: 5 }, (_, index) =>
+    historyDocument({
+      _id: `event-${index + 1}`,
+      eventType: 'SECTION_SAVED',
+      timestamp: `2026-10-05T10:3${index}:00Z`
+    })
+  )
+
+  test('shows a staff action as "MMO staff" without exposing the staff identity', async () => {
+    const db = buildFakeDb({
+      record: catchRecordDocument({ numberOfSubmissions: 2 }),
+      historyDocuments: [
+        historyDocument({
+          eventType: 'RESUBMITTED',
+          actorUserId: 'staff-oid-9',
+          actor: {
+            kind: 'staff',
+            id: 'staff-oid-9',
+            displayName: 'Jo Smith',
+            role: 'Helpline'
+          }
+        })
+      ]
+    })
+
+    const result = await getCatchRecordHistory({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: RECORD_ID,
+      limit: 20
+    })
+
+    expect(result.events[0].actor).toBe('MMO staff')
+    expect(JSON.stringify(result)).not.toContain('staff-oid-9')
+    expect(JSON.stringify(result)).not.toContain('Jo Smith')
+  })
+
+  test('paginates oldest first and adds the pagination object only for the paginated form', async () => {
+    const db = buildPagedDb({
+      record: catchRecordDocument(),
+      historyDocuments: events
+    })
+
+    const result = await getCatchRecordHistory({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: RECORD_ID,
+      page: 2,
+      pageSize: 2
+    })
+
+    expect(result.events.map((event) => event.id)).toEqual([
+      'event-3',
+      'event-4'
+    ])
+    expect(result.pagination).toEqual({
+      page: 2,
+      pageSize: 2,
+      totalItems: 5,
+      totalPages: 3
+    })
+  })
+
+  test('keeps the response unchanged (no pagination) for the limit form', async () => {
+    const db = buildFakeDb({
+      record: catchRecordDocument(),
+      historyDocuments: events
+    })
+
+    const result = await getCatchRecordHistory({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: RECORD_ID,
+      limit: 2
+    })
+
+    expect(result.pagination).toBeUndefined()
+    expect(result.events).toHaveLength(2)
   })
 })

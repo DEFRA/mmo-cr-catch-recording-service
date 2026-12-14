@@ -18,7 +18,7 @@ function validInput(overrides = {}) {
 
 describe('#catch-history-event', () => {
   describe('CATCH_HISTORY_EVENT_TYPES', () => {
-    test('Should expose exactly the nine approved stable event types', () => {
+    test('Should expose exactly the ten approved stable event types', () => {
       expect(Object.values(CATCH_HISTORY_EVENT_TYPES).sort()).toEqual(
         [
           'AMENDMENT_SECTION_SAVED',
@@ -27,6 +27,7 @@ describe('#catch-history-event', () => {
           'DRAFT_ABANDONED',
           'DRAFT_CREATED',
           'EDIT_STARTED',
+          'NOTE_ADDED',
           'RESUBMITTED',
           'SECTION_SAVED',
           'SUBMITTED'
@@ -63,7 +64,47 @@ describe('#catch-history-event', () => {
       const input = validInput()
       const result = validateHistoryEventInput(input)
 
-      expect(result).toEqual(input)
+      expect(result).toEqual({
+        ...input,
+        actor: { kind: 'user', id: 'actor-1', displayName: null, role: null }
+      })
+    })
+
+    test('Should keep a structured actor, channel and the approved metadata fields', () => {
+      const result = validateHistoryEventInput(
+        validInput({
+          actor: {
+            kind: 'staff',
+            id: 'actor-1',
+            displayName: 'Helpline Agent',
+            role: 'Helpline'
+          },
+          channel: 'helpline',
+          metadata: { amendmentNumber: 2, reason: 'Corrected landing weight' }
+        })
+      )
+
+      expect(result.actor.kind).toBe('staff')
+      expect(result.channel).toBe('helpline')
+      expect(result.metadata).toEqual({
+        amendmentNumber: 2,
+        reason: 'Corrected landing weight'
+      })
+    })
+
+    test.each([
+      [
+        'an actor whose id differs from actorUserId',
+        { actor: { kind: 'user', id: 'other' } }
+      ],
+      ['an unknown actor kind', { actor: { kind: 'robot', id: 'actor-1' } }],
+      ['an unapproved channel', { channel: 'fax' }],
+      ['an over-long reason', { metadata: { reason: 'x'.repeat(501) } }],
+      ['a zero amendment number', { metadata: { amendmentNumber: 0 } }]
+    ])('Should reject %s', (_label, overrides) => {
+      expect(() => validateHistoryEventInput(validInput(overrides))).toThrow(
+        TypeError
+      )
     })
 
     test('Should return a frozen, independent object', () => {

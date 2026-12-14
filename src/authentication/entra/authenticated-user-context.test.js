@@ -19,10 +19,33 @@ describe('#createAuthenticatedUserContext', () => {
       'oid'
     )
 
-    expect(result).toEqual({ ok: true, user: { userId: GUID } })
+    expect(result).toEqual({
+      ok: true,
+      user: { userId: GUID, kind: 'user', clientId: null }
+    })
     expect(Object.isFrozen(result.user)).toBe(true)
-    expect(Object.keys(result.user)).toEqual(['userId'])
+    expect(Object.keys(result.user)).toEqual(['userId', 'kind', 'clientId'])
   })
+
+  test.each([
+    ['azp', { azp: 'client-a' }, 'client-a'],
+    ['appid when azp is absent', { appid: 'client-b' }, 'client-b'],
+    ['azp in preference to appid', { azp: 'a', appid: 'b' }, 'a'],
+    ['null when neither is present', {}, null],
+    ['null for a non-string value', { azp: ['x'] }, null],
+    ['null for an over-long value', { azp: 'x'.repeat(500) }, null]
+  ])(
+    'Should read the client registration from %s',
+    (_name, extra, expected) => {
+      const result = createAuthenticatedUserContext(
+        { oid: GUID, ...extra },
+        'oid'
+      )
+
+      expect(result.ok).toBe(true)
+      expect(result.user.clientId).toBe(expected)
+    }
+  )
 
   test.each([
     ['a GUID', GUID],

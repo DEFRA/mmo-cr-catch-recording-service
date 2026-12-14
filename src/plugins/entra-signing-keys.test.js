@@ -15,6 +15,7 @@ import {
 
 const entraConfig = {
   issuer: TEST_ISSUER,
+  audience: 'api://catch-recording-test',
   oidcMetadataUrl: TEST_METADATA_URL,
   allowedAlgorithms: ['RS256'],
   metadataRefreshIntervalSeconds: 3600,
@@ -68,7 +69,51 @@ describe('#entraSigningKeys', () => {
     expect(server.entraSigningKeyProvider.getSigningKey).toBeInstanceOf(
       Function
     )
+    expect(server.entraStaffSigningKeyProvider).toBeNull()
     expect(fetchFn.calls).toHaveLength(0)
+  })
+
+  test('Should build a separate provider for a configured staff tenant that only resolves the staff keys', async () => {
+    const staffMetadataUrl = 'https://login.staff.test.invalid/oidc'
+    const staffJwksUri = 'https://login.staff.test.invalid/keys'
+    const staffIssuer = 'https://login.staff.test.invalid/v2.0'
+    const userKey = await createTestSigningKey('user-kid')
+    const staffKey = await createTestSigningKey('staff-kid')
+    const fetchFn = createFetchStub({
+      [TEST_METADATA_URL]: {
+        json: { issuer: TEST_ISSUER, jwks_uri: TEST_JWKS_URI }
+      },
+      [TEST_JWKS_URI]: { json: { keys: [userKey.publicJwk] } },
+      [staffMetadataUrl]: {
+        json: { issuer: staffIssuer, jwks_uri: staffJwksUri }
+      },
+      [staffJwksUri]: { json: { keys: [staffKey.publicJwk] } }
+    })
+    const server = Hapi.server()
+    server.logger = { warn: () => {}, debug: () => {} }
+
+    await server.register({
+      plugin: entraSigningKeys,
+      options: {
+        entra: {
+          ...entraConfig,
+          staffIssuer,
+          staffAudience: 'api://staff',
+          staffOidcMetadataUrl: staffMetadataUrl
+        },
+        fetchFn
+      }
+    })
+
+    await expect(
+      server.entraStaffSigningKeyProvider.getSigningKey('staff-kid')
+    ).resolves.toMatchObject({ ok: true })
+    await expect(
+      server.entraStaffSigningKeyProvider.getSigningKey('user-kid')
+    ).resolves.toMatchObject({ ok: false })
+    await expect(
+      server.entraSigningKeyProvider.getSigningKey('staff-kid')
+    ).resolves.toMatchObject({ ok: false })
   })
 
   test('Should decorate the server with null when Entra is not configured', async () => {

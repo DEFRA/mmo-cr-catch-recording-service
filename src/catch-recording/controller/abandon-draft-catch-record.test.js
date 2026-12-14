@@ -32,6 +32,17 @@ function buildFakeCollection() {
       }
       return null
     }),
+    findOneAndUpdate: vi.fn(async (filter, update) => {
+      const document = [...store.values()].find((candidate) =>
+        Object.entries(filter).every(([key, value]) => candidate[key] === value)
+      )
+      if (!document) {
+        return null
+      }
+      document.historySequence =
+        (document.historySequence ?? 0) + (update.$inc?.historySequence ?? 0)
+      return document
+    }),
     insertOne: vi.fn(async (document) => {
       const id = document._id ?? randomUUID()
       store.set(id, { ...document, _id: id })

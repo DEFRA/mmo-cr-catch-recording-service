@@ -189,7 +189,9 @@ describe('#replaceCatchRecord', () => {
       rssSnapshot: 'RSS123456',
       nameSnapshot: 'Example Vessel',
       externalMarkSnapshot: 'PZ1',
-      lengthOverallMetresSnapshot: 9.5
+      lengthOverallMetresSnapshot: 9.5,
+      administrationSnapshot: null,
+      adminPortSnapshot: null
     })
     expect(updateCall.trip.departurePort).toEqual({
       id: 'port-1',

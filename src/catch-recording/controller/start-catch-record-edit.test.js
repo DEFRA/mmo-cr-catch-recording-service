@@ -132,6 +132,46 @@ describe('#startCatchRecordEdit', () => {
     expect(historyInsert.eventType).toBe('EDIT_STARTED')
   })
 
+  test('Should atomically store the amendment attribution and record it in the history event', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, submittedExample)
+
+    await startCatchRecordEdit({
+      db,
+      authenticationContext: authenticationContext(),
+      catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
+      expectedVersion: submittedExample.version,
+      callerSnapshot: {
+        displayName: 'A Fisher',
+        grantedRoles: [
+          { vesselId: submittedExample.vessel.id, roleId: 'owner' }
+        ]
+      }
+    })
+
+    const { $set } =
+      db.collections['catch-records'].findOneAndUpdate.mock.calls[0][1]
+    expect($set.amendmentReason).toBe(AMENDMENT_REASON)
+    expect($set.amendment).toEqual({
+      reason: AMENDMENT_REASON,
+      amendedBy: {
+        kind: 'user',
+        id: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        role: 'Owner (Nominee)'
+      },
+      amendedAt: expect.any(String)
+    })
+    const historyInsert =
+      db.collections['catch-record-history'].insertOne.mock.calls[0][0]
+    expect(historyInsert.metadata).toEqual({
+      amendmentNumber: submittedExample.numberOfSubmissions,
+      reason: AMENDMENT_REASON
+    })
+    expect(historyInsert.actor.role).toBe('Owner (Nominee)')
+  })
+
   test('Should also accept an eligible COMPLETE record', async () => {
     const db = buildFakeDb()
     seedCatchRecord(db, completeExample)
@@ -330,5 +370,97 @@ describe('#startCatchRecordEdit', () => {
         expectedVersion: 1
       })
     ).rejects.toSatisfy(isApplicationError)
+  })
+})
+
+describe('#startCatchRecordEdit as staff', () => {
+  const STAFF_USER_ID = 'staff-user-1'
+  const staffContext = Object.freeze({
+    userId: STAFF_USER_ID,
+    kind: 'staff',
+    scopes: Object.freeze([])
+  })
+  const callerSnapshot = { displayName: 'Helen Helpline', roleName: 'Helpline' }
+
+  function staffEdit(db, overrides = {}) {
+    return startCatchRecordEdit({
+      db,
+      authenticationContext: staffContext,
+      catchRecordId: submittedExample.id,
+      amendmentReason: AMENDMENT_REASON,
+      expectedVersion: submittedExample.version,
+      callerSnapshot,
+      ...overrides
+    })
+  }
+
+  test('Should reopen a submitted record of another owner and attribute the amendment to the staff member', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, submittedExample)
+
+    const response = await staffEdit(db)
+
+    expect(response.status).toBe('DRAFT')
+    const [filter, { $set }] =
+      db.collections['catch-records'].findOneAndUpdate.mock.calls[0]
+    expect(filter.ownerUserId).toBe(OWNER_USER_ID)
+    expect($set.amendment.amendedBy).toEqual({
+      kind: 'staff',
+      id: STAFF_USER_ID,
+      displayName: 'Helen Helpline',
+      role: 'Helpline'
+    })
+    expect($set.updatedBy).toBe(OWNER_USER_ID)
+
+    const history =
+      db.collections['catch-record-history'].insertOne.mock.calls[0][0]
+    expect(history).toMatchObject({
+      eventType: 'EDIT_STARTED',
+      ownerUserId: OWNER_USER_ID,
+      actorUserId: STAFF_USER_ID,
+      actor: { kind: 'staff' }
+    })
+  })
+
+  test('Should replay a repeated staff request without a second amendment, scoped to the staff caller', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, submittedExample)
+
+    await staffEdit(db, { idempotencyKey: 'staff-edit-1' })
+    await staffEdit(db, { idempotencyKey: 'staff-edit-1' })
+
+    expect(
+      db.collections['catch-records'].findOneAndUpdate.mock.calls.filter(
+        ([, update]) => update.$set?.amendment
+      )
+    ).toHaveLength(1)
+    expect(
+      db.collections['catch-idempotency-claims'].insertOne.mock.calls[0][0]
+        .ownerUserId
+    ).toBe(STAFF_USER_ID)
+  })
+
+  test('Should refuse a staff edit-start on a never-submitted draft with ADMIN_ACTION_NOT_PERMITTED', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+
+    await expect(
+      staffEdit(db, { catchRecordId: newDraftExample.id })
+    ).rejects.toMatchObject({
+      category: 'AUTHORISATION_FAILURE',
+      code: 'ADMIN_ACTION_NOT_PERMITTED'
+    })
+    expect(
+      db.collections['catch-records'].findOneAndUpdate
+    ).not.toHaveBeenCalled()
+  })
+
+  test('Should keep the existing stale If-Match behaviour for staff', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, submittedExample)
+
+    await expect(
+      staffEdit(db, { expectedVersion: submittedExample.version + 5 })
+    ).rejects.toMatchObject({ category: 'VERSION_CONFLICT' })
   })
 })

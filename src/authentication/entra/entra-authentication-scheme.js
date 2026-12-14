@@ -82,7 +82,8 @@ export function entraAuthenticationScheme(_server, options) {
 
       const identity = createAuthenticatedUserContext(
         validation.claims,
-        userIdClaim
+        userIdClaim,
+        validation.kind
       )
       if (!identity.ok) {
         report(startedAt, 'failure', 'identity-claim', 'credentials')

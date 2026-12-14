@@ -135,6 +135,95 @@ this service exposes (Catch Records, vessel favourites and skippers, platform he
 | `GET: /openapi.json` | The OpenAPI contract as JSON   |
 | `GET: /openapi.yaml` | The OpenAPI contract as YAML   |
 
+### Authentication tenants
+
+Protected routes need a signed Microsoft Entra access token from one of two trusted tenants: the customer
+(fisher) tenant (`ENTRA_USER_*`; the old `ENTRA_ISSUER`, `ENTRA_AUDIENCE` and `ENTRA_OIDC_METADATA_URL` names are
+a deprecated fallback) and the optional workforce (staff) tenant (`ENTRA_STAFF_*`, all three or none). The tenant
+is chosen by exact `iss` match and determines the caller kind (`user` or `staff`); staff may use only the six
+`catch-record.admin.*` capabilities. `ADMIN_ROUTES_ENABLED` (default `false`) is the roll-back switch for the
+`/v1/admin` routes. See [`docs/entra-authentication.md`](./docs/entra-authentication.md) and
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
+### Admin UI Support metadata
+
+Records carry server-owned admin metadata (creator snapshot, channel, late-submission flag, receipt time,
+retained-catch flag, amendment and submission history) and history events carry an actor, channel and
+sequence. None of it appears in the fisher API. `CHANNEL_CLIENT_MAP` (client registration to permitted channels)
+and `LATE_SUBMISSION_THRESHOLD_DAYS` (unset means never late) configure it; see
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
+### Staff amendments
+
+A staff caller holding `catch-record.admin.amend` can amend and resubmit a record that has been submitted at least
+once through the existing `PUT`, `PATCH`, `POST .../submission` and `POST .../edit-start` routes. The amendment is
+attributed to the staff member (recorded on the `helpline` channel), the record keeps its owner, and fisher
+responses show only `MMO staff`. See [`docs/catch-recording-authorisation.md`](./docs/catch-recording-authorisation.md).
+
+### Admin metadata migration
+
+One-off, resumable scripts back-fill the admin metadata on records submitted earlier:
+`npm run migrate:preflight`, `migrate:backfill-admin-metadata`, `migrate:backfill-history-sequence`,
+`migrate:rebuild-catch-entries` and `migrate:reconcile` (all support `--dry-run`, `--record`, `--after` and
+`--batch-size`). They need `USER_PROFILE_SERVICE_URL`/`USER_PROFILE_SERVICE_TOKEN` and
+`BACKFILL_REFERENCE_DATA_BEARER_TOKEN` for display names and vessel admin ports (both optional; gaps are
+reported). See the [runbook](./docs/catch-recording-operational-runbook.md) for the deployment order and rollback.
+
+### Admin search and detail
+
+When `ADMIN_ROUTES_ENABLED` is `true`, staff holding `catch-record.admin.read` can search submitted records
+(`GET /v1/admin/catch-records`) and read one submission (`GET /v1/admin/catch-records/{reference}`). See
+[`docs/api-endpoints.md`](./docs/api-endpoints.md) and [`docs/configuration-decisions.md`](./docs/configuration-decisions.md).
+
+### Admin catch entries (Trip breakdown)
+
+`GET /v1/admin/catch-entries` (`catch-record.admin.read-breakdown`) searches a derived `catch-entries` read model:
+one row per gear and catch of each record's latest submitted version, refreshed on every submission (a failed
+refresh is logged and never fails the submission). `ADMIN_FACET_CACHE_TTL_SECONDS` (default `300`) is how long the
+species, gear, port and admin port vocabularies behind the contains filters are cached in each process.
+
+### Admin submissions, artifacts and history
+
+Staff can list a record's submission versions (`.../{reference}/submissions`, `catch-record.admin.read`),
+download the stored PDF or JSON artifact (`.../submissions/{n}/pdf|json`, `catch-record.admin.export`) and read
+the trip timeline (`.../{reference}/history`, `catch-record.admin.read-history`). Fisher history keeps `limit`
+and gains optional `page`/`pageSize`; staff actors appear to fishers as `MMO staff`.
+
+### Admin trip notes
+
+Staff holding `catch-record.admin.read` can list a record's notes (`GET .../{reference}/notes`, newest first) and
+staff holding `catch-record.admin.note` can add one (`POST`, 1-2,000 characters, optional `Idempotency-Key`). Notes
+are immutable, stored in their own `catch-record-notes` collection, never returned by a fisher endpoint, and add a
+`NOTE_ADDED` history event.
+
+### Admin CSV exports
+
+Staff holding `catch-record.admin.export` can download the records a search would list
+(`GET /v1/admin/catch-records/export`), and staff holding BOTH `catch-record.admin.export` and
+`catch-record.admin.read-breakdown` can download the Trip breakdown with each trip's notes
+(`GET /v1/admin/catch-entries/export`). Both take the same filters as the matching search (paging is
+ignored), stream UTF-8 RFC 4180 CSV with `Cache-Control: no-store` and a
+`<name>-<yyyy-mm-dd>.csv` attachment name, show dates as `d MMMM yyyy` in Europe/London and prefix any text cell
+starting with `=`, `+`, `-`, `@`, a tab or a carriage return with `'`. `EXPORT_MAX_ROWS` (default `50000`) caps
+an export: a filter matching more rows is refused with `422 EXPORT_TOO_LARGE` before anything is streamed (the
+response carries the limit, never a count) and the file itself is hard-limited to the cap. Rows are read through
+one batched cursor, so memory does not grow with the row count. Each export is logged as `trip-data-exported`
+(filter names, rows, caller); while the audit outbox is enabled it is also recorded as a durable `TRIP_DATA_EXPORTED`
+audit event.
+
+### Audit outbox
+
+Admin UI Support audit events (trip created, submitted, received, amendment started, amended, note added, artifact
+downloaded, data exported) are queued in the `audit-outbox` collection and relayed to the User Profile Service
+`POST /v1/audit-events`. A lifecycle event is derived from the `catch-record-history` entry written by the same
+operation and shares its id; a failure to queue never fails the catch operation. A relay in one instance at a
+time (the `mongo-locks` leader lock) delivers batches idempotently on `eventId` and retries with exponential
+backoff, so a User Profile Service outage only delays audit delivery. `AUDIT_OUTBOX_ENABLED` (default `false`)
+switches emission on; do not enable it until the User Profile Service endpoint, `USER_PROFILE_SERVICE_URL` and
+`USER_PROFILE_SERVICE_TOKEN` exist. The `AUDIT_RELAY_*` and `AUDIT_ALERT_OLDEST_PENDING_MINUTES` settings are in
+[`docs/configuration-decisions.md`](./docs/configuration-decisions.md); monitoring is in the
+[runbook](./docs/catch-recording-operational-runbook.md#audit-outbox).
+
 ### OpenAPI contract
 
 [`src/openapi/openapi.yaml`](./src/openapi/openapi.yaml) is the version-controlled OpenAPI 3.1 contract

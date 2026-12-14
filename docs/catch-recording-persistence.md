@@ -145,6 +145,26 @@ SUBMITTED, version }`.
 | `{ catchRecordReference: 1 }`, unique       | Enforces the unique friendly reference; backs `findCatchRecordByReference`'s exact-match query.                                                                     |
 | `{ ownerUserId: 1, createdAt: -1, _id: 1 }` | Backs `listCatchRecordsByOwner`'s exact filter + sort + tie-breaker shape, avoiding an in-memory sort.                                                              |
 
+Admin UI Support (additive) adds the staff search indexes, all ending in `trip.dateEnded` (descending) then
+`catchRecordReference` so the default list needs no in-memory sort and the tie-breaker is deterministic:
+`{ trip.dateEnded, catchRecordReference }`, `{ numberOfSubmissions, trip.dateEnded, catchRecordReference }`,
+`{ lateSubmission, numberOfSubmissions, trip.dateEnded, catchRecordReference }`,
+`{ vessel.id, trip.dateEnded, catchRecordReference }`,
+`{ createdBySnapshot.userId, trip.dateEnded, catchRecordReference }` and
+`{ channel, trip.dateEnded, catchRecordReference }`, plus four multikey indexes, one on each derived
+`…SearchTrigrams` array (`searchTrigrams`, `vesselSearchTrigrams`, `creatorSearchTrigrams`,
+`adminPortSearchTrigrams`). Existing indexes are unchanged and legacy records without the new fields stay valid.
+
+**Staff search** (`catch-admin-persistence.js`, `catch-admin-query.js`): free text is normalised (lower-cased,
+accents and all punctuation removed, whitespace collapsed) into per-field search text and 3-character
+trigrams, written atomically with each submission commit and rebuilt on every resubmission. A term is matched
+by requiring all of its trigrams (an indexed `$all`) and then an exact normalised `contains` check, so there is
+never a full-collection regex scan. Queries use explicit projections, `skip`/`limit` bounded to 100,
+`countDocuments`, `readPreference: secondaryPreferred`, and only ever match `numberOfSubmissions >= 1`.
+A reversed sort flips both the sort key and the tie-breaker. Sorting by `vesselName` or `createdAt` has no
+dedicated index and is a recorded performance risk pending the 500,000-record benchmark. Records submitted
+before this change have no search fields until the Step 07 back-fill runs.
+
 No text, wildcard, TTL, history, idempotency, submission-operation, migration, or cache-related index
 exists, and no index backs a query shape Step 09 does not implement. Step 11's expected-version predicate
 adds `version` as a third equality term on an already-`_id`-scoped point lookup — it does not change the
@@ -541,7 +561,12 @@ events sharing an identical trusted `timestamp`.
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ catchRecordId: 1, ownerUserId: 1, timestamp: 1, _id: 1 }` | Backs `listCatchHistoryEventsForOwner`'s exact filter (`catchRecordId` + `ownerUserId` equality) followed by its sort (`timestamp` then `_id`). No other query exists against this collection. |
 
-No unique index is created — no caller-supplied unique business identifier exists on a history event.
+Admin UI Support (additive) adds `{ catchRecordId: 1, sequence: 1 }` (unique, partial on `sequence` existing, so
+legacy events without a sequence are unaffected) and `{ catchRecordId: 1, timestamp: 1, _id: 1 }` for the
+record-only admin timeline. The sequence is allocated by `$inc` on the record's `historySequence`, so gaps are
+possible but duplicates are not; an event for a deleted (abandoned) record carries no sequence.
+
+No other unique index is created — no caller-supplied unique business identifier exists on a history event.
 
 ### Error translation (history)
 
@@ -583,3 +608,23 @@ cache, no business operation that emits any of the eight event types (those are 
   edit-start, amendment, and resubmission operations (beyond the two approved fields above).
 - Any retention policy — none is approved yet.
 - Administrative audit browsing — remains out of scope.
+
+### Admin UI Support: history pages
+
+`listCatchHistoryPageForAdmin` (staff timeline: any owner, visible event types only, newest first by
+`sequence`, then `timestamp`, then `_id`) and `listCatchHistoryPageForOwner` (fisher pagination: owner in the
+filter, oldest first) page with `skip`/`limit` plus `countDocuments` on a `secondaryPreferred` read. Events
+without a `sequence` (legacy) sort after sequenced ones in the descending staff view. Offset paging can shift
+between pages if events are appended while a client is paging; no cursor is offered. Both functions are
+read-only and use the existing history indexes.
+
+## Admin UI Support: catch entries
+
+`catch-entries-persistence.js` owns the derived `catch-entries` collection. `syncCatchEntriesForRecord`
+upserts a record's entries by deterministic `_id` and then deletes that record's entries that are no longer
+present, so it is idempotent and an amendment replaces the superseded version (a reader may briefly see a mix
+of the two versions). `searchCatchEntries` pages with `skip`/`limit` plus `countDocuments` on a
+`secondaryPreferred` read with an explicit projection; `listCatchEntryVocabulary` returns the distinct
+`{ key, name }` values of one closed set of facets (bounded by `maxTimeMS`); `findSubmittedRecordIdsForSearch`
+resolves `vessel`/`s` to at most 5,000 record ids through the catch-record search fields. Every caller value is
+used only as a value in a query, never as an operator or field name.

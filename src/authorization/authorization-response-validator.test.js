@@ -77,6 +77,52 @@ describe('#validateUserRolesResult', () => {
     })
   })
 
+  test('Should accept schema 1.1 with a principal snapshot of the display name and role name only', () => {
+    const result = validateUserRolesResult(
+      transport(
+        rolesBody({
+          schemaVersion: '1.1',
+          principal: {
+            kind: 'staff',
+            displayName: 'Lucy Harper',
+            roleName: 'Helpline Team',
+            extra: 'ignored'
+          }
+        })
+      ),
+      user
+    )
+
+    expect(result.ok).toBe(true)
+    expect(result.value.principal).toEqual({
+      displayName: 'Lucy Harper',
+      roleName: 'Helpline Team'
+    })
+    expect(Object.isFrozen(result.value.principal)).toBe(true)
+  })
+
+  test('Should accept schema 1.1 without a principal and a principal with null names', () => {
+    const without = validateUserRolesResult(
+      transport(rolesBody({ schemaVersion: '1.1' })),
+      user
+    )
+    const nulls = validateUserRolesResult(
+      transport(
+        rolesBody({
+          schemaVersion: '1.1',
+          principal: { kind: 'user', displayName: null }
+        })
+      ),
+      user
+    )
+
+    expect(without.value).not.toHaveProperty('principal')
+    expect(nulls.value.principal).toEqual({
+      displayName: null,
+      roleName: null
+    })
+  })
+
   test('Should ignore unknown extra fields without copying them', () => {
     const result = userRoles(rolesBody({ isAdmin: true, extra: { a: 1 } }))
 
@@ -121,9 +167,37 @@ describe('#validateUserRolesResult', () => {
       Failure.UNSUPPORTED_SCHEMA_VERSION
     ],
     [
+      'a newer schema version',
+      { schemaVersion: '1.2' },
+      Failure.UNSUPPORTED_SCHEMA_VERSION
+    ],
+    [
       'a numeric schema version',
       { schemaVersion: 1 },
       Failure.WRONG_FIELD_TYPE
+    ],
+    [
+      'a principal that is not an object',
+      { schemaVersion: '1.1', principal: 'staff' },
+      Failure.INVALID_PRINCIPAL
+    ],
+    [
+      'a principal with an unknown kind',
+      { schemaVersion: '1.1', principal: { kind: 'admin' } },
+      Failure.INVALID_PRINCIPAL
+    ],
+    [
+      'a principal with a non-string display name',
+      { schemaVersion: '1.1', principal: { kind: 'staff', displayName: 7 } },
+      Failure.INVALID_PRINCIPAL
+    ],
+    [
+      'an over-long principal role name',
+      {
+        schemaVersion: '1.1',
+        principal: { kind: 'staff', roleName: 'x'.repeat(201) }
+      },
+      Failure.INVALID_PRINCIPAL
     ],
     [
       'a missing definitions version',

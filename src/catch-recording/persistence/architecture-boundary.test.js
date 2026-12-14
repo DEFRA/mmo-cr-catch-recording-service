@@ -20,6 +20,15 @@ const FRAMEWORK_NEUTRAL_IDEMPOTENCY_CONTRACT_FILES = [
 
 const PERSISTENCE_SOURCE_FILES = [
   'catch-record-collection.js',
+  'catch-admin-query.js',
+  'catch-admin-persistence.js',
+  'catch-entries-collection.js',
+  'catch-entries-query.js',
+  'catch-entries-persistence.js',
+  'catch-notes-collection.js',
+  'catch-notes-persistence.js',
+  'audit-outbox-collection.js',
+  'audit-outbox-persistence.js',
   'catch-record-mapper.js',
   'persistence-guards.js',
   'catch-persistence-errors.js',
@@ -222,7 +231,9 @@ describe('#architecture-boundary (persistence)', () => {
     expect(exportedFunctionNames.sort()).toEqual([
       'appendCatchHistoryEvent',
       'ensureCatchHistoryIndexes',
-      'listCatchHistoryEventsForOwner'
+      'listCatchHistoryEventsForOwner',
+      'listCatchHistoryPageForAdmin',
+      'listCatchHistoryPageForOwner'
     ])
   })
 

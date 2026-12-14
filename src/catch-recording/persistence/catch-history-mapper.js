@@ -2,7 +2,8 @@ import { isSupportedHistoryEventType } from './catch-history-event.js'
 
 /**
  * Explicit mapping between the framework-neutral history-event contract and its MongoDB document
- * representation. Mirrors `catch-record-mapper.js`'s pattern: every field assigned by name, never a
+ * representation (`sequence`, `actor` and `channel` are optional additions - legacy events lack them and
+ * read back with a derived user actor and no sequence). Mirrors `catch-record-mapper.js`'s pattern: every field assigned by name, never a
  * spread of either side, nested structures (`metadata`) deep-cloned so neither mapping shares a mutable
  * reference with its input.
  */
@@ -14,6 +15,25 @@ const SCALAR_FIELDS = Object.freeze([
   'timestamp',
   'actorUserId'
 ])
+
+/** Optional lifecycle-history fields added for Admin UI Support; absent on legacy events. */
+function copyOptionalFields(target, source) {
+  if (Number.isInteger(source.sequence)) {
+    target.sequence = source.sequence
+  }
+  if (typeof source.channel === 'string') {
+    target.channel = source.channel
+  }
+}
+
+function cloneActor(actor) {
+  return {
+    kind: actor.kind,
+    id: actor.id,
+    displayName: actor.displayName ?? null,
+    role: actor.role ?? null
+  }
+}
 
 function cloneMetadata(metadata) {
   return metadata === undefined ? undefined : structuredClone(metadata)
@@ -33,6 +53,11 @@ export function toHistoryDocument(event) {
     document[field] = event[field]
   }
 
+  if (event.actor !== undefined) {
+    document.actor = cloneActor(event.actor)
+  }
+  copyOptionalFields(document, event)
+
   const metadata = cloneMetadata(event.metadata)
   if (metadata !== undefined) {
     document.metadata = metadata
@@ -49,19 +74,8 @@ function assertNonEmptyString(value, fieldName) {
   }
 }
 
-/**
- * Maps a stored MongoDB history document back to a framework-neutral history event.
- *
- * Returns only the approved fields — the MongoDB `_id` is converted to the framework-neutral `id`
- * (a hex string, never a raw `ObjectId` instance) and any unknown stored field is excluded, never
- * silently becoming an output field. Fails safely (throws `TypeError`, caught and translated by the
- * caller into a safe `ApplicationError`) for a non-object document, a missing/invalid `_id`,
- * `catchRecordId`, `ownerUserId`, `actorUserId`, `timestamp`, or an unsupported `eventType`.
- *
- * @param {object} document
- * @returns {object} The framework-neutral history event.
- */
-export function toHistoryEvent(document) {
+/** Throws a `TypeError` unless the stored document carries every required, trusted history field. */
+function assertStoredEventDocument(document) {
   if (document === null || typeof document !== 'object') {
     throw new TypeError('Stored history event document is not an object')
   }
@@ -82,6 +96,36 @@ export function toHistoryEvent(document) {
       'Stored history event document has an invalid "eventType" field'
     )
   }
+}
+
+/** A legacy event has no structured actor: it is the owner acting as themselves. */
+function resolveActor(document) {
+  if (document.actor === undefined || document.actor === null) {
+    return {
+      kind: 'user',
+      id: document.actorUserId,
+      displayName: null,
+      role: null
+    }
+  }
+
+  return cloneActor(document.actor)
+}
+
+/**
+ * Maps a stored MongoDB history document back to a framework-neutral history event.
+ *
+ * Returns only the approved fields — the MongoDB `_id` is converted to the framework-neutral `id`
+ * (a hex string, never a raw `ObjectId` instance) and any unknown stored field is excluded, never
+ * silently becoming an output field. Fails safely (throws `TypeError`, caught and translated by the
+ * caller into a safe `ApplicationError`) for a non-object document, a missing/invalid `_id`,
+ * `catchRecordId`, `ownerUserId`, `actorUserId`, `timestamp`, or an unsupported `eventType`.
+ *
+ * @param {object} document
+ * @returns {object} The framework-neutral history event.
+ */
+export function toHistoryEvent(document) {
+  assertStoredEventDocument(document)
 
   const event = {
     id:
@@ -93,6 +137,9 @@ export function toHistoryEvent(document) {
   for (const field of SCALAR_FIELDS) {
     event[field] = document[field]
   }
+
+  event.actor = resolveActor(document)
+  copyOptionalFields(event, document)
 
   const metadata = cloneMetadata(document.metadata)
   if (metadata !== undefined) {

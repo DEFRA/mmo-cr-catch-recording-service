@@ -107,7 +107,7 @@
  * @property {number} numberOfSubmissions - Server-owned.
  * @property {boolean} hasUnsubmittedChanges - Server-owned.
  * @property {string} [amendmentReason] - Server-owned. The reason supplied to the most recent
- *   `edit-start` (1-200 alphanumeric/space characters). Absent until the record is first amended.
+ *   `edit-start` (1-500 plain-text characters). Absent until the record is first amended.
  * @property {VesselSnapshot} vessel
  * @property {Trip} trip
  * @property {PairFishing} pairFishing
@@ -125,6 +125,19 @@
  * @property {string|null} submittedBy - Server-owned. `null` before first submission.
  * @property {string|null} completedAt - Server-owned. `null` before completion.
  * @property {string|null} completedBy - Server-owned. `null` before completion.
+ * @property {{ userId: string, displayName: string|null, vesselRole: string|null }} [createdBySnapshot] -
+ *   Server-owned. The creator snapshot (the PRD `createdBy` object; the root `createdBy` stays the owner
+ *   id string). Absent on records created before Admin UI Support.
+ * @property {'web'|'app'|'helpline'|'automated'} [channel] - Server-owned. The channel the record was
+ *   created through, validated against the calling client registration.
+ * @property {boolean} [lateSubmission] - Server-owned. Computed once at first submission; never recomputed.
+ * @property {boolean} [retainedCatch] - Server-owned. Derived at each submission.
+ * @property {string} [receivedAt] - Server-owned. When the first submission was accepted.
+ * @property {object|null} [amendment] - Server-owned. `{ reason, amendedBy, amendedAt }` of the current or
+ *   latest amendment.
+ * @property {object[]} [submissions] - Server-owned. One `{ number, submittedAt, receivedAt, actor,
+ *   channel, amendment, lateSubmission }` entry per submission.
+ * @property {number} [historySequence] - Server-owned. Last allocated lifecycle-history sequence number.
  */
 
 /**

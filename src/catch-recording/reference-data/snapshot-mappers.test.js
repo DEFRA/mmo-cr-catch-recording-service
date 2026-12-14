@@ -27,7 +27,9 @@ describe('#mapVesselSnapshot', () => {
       rssSnapshot: 'RSS123456',
       nameSnapshot: 'Example Vessel',
       externalMarkSnapshot: 'PH123',
-      lengthOverallMetresSnapshot: 8.74
+      lengthOverallMetresSnapshot: 8.74,
+      administrationSnapshot: null,
+      adminPortSnapshot: null
     })
     expect(Object.isFrozen(snapshot)).toBe(true)
     expect(snapshot).not.toHaveProperty('status')
@@ -101,6 +103,22 @@ describe('#mapGearCharacteristicSnapshot', () => {
     ).toEqual({
       nameSnapshot: 'Number of Times Gear Shot',
       unitSnapshot: null
+    })
+  })
+
+  test('Should snapshot the admin-only administration and admin port when the vessel carries them', () => {
+    const snapshot = mapVesselSnapshot({
+      name: 'Example Vessel',
+      lengthOverallMetres: 8.74,
+      identifiers: { registrationNumber: 'RSS1', externalMark: 'PH1' },
+      administration: 'England',
+      adminPort: { code: 'PLY', name: 'Plymouth' }
+    })
+
+    expect(snapshot.administrationSnapshot).toBe('England')
+    expect(snapshot.adminPortSnapshot).toEqual({
+      code: 'PLY',
+      name: 'Plymouth'
     })
   })
 })

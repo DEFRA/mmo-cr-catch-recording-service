@@ -667,31 +667,56 @@ Order: token validation, trusted user context, current user roles, usable role d
 decision (`onPostAuth`, before payload validation and any database access), resource authorization, domain
 validation, business execution.
 
+### Workforce (staff) tokens and caller kind
+
+The service trusts two Entra tenants, one per caller kind (PRD F-1.1, [ADR 0002](./adr/0002-workforce-tenant-staff-authentication.md)):
+the customer tenant (`user`, fishers) and the optional workforce tenant (`staff`).
+
+1. The unverified token `iss` is read only to choose the tenant by **exact** match with a configured issuer, before
+   any signing key is selected. An unknown or missing issuer is rejected (`401`) without any key or metadata request.
+2. The token is then verified completely, using only that tenant's signing keys (separate lazily-loaded OIDC
+   metadata/JWKS providers), audience, algorithm allow-list, expiry and not-before. A token cannot be replayed
+   across tenants: a customer-key token claiming the staff issuer fails signature verification, and vice versa.
+3. The authenticated context is `{ userId, kind }`. `kind` is the validating tenant's kind - **never** a token claim
+   (roles, groups or a `kind` claim cannot elevate a customer token to staff).
+4. With no `ENTRA_STAFF_*` values set, staff access is disabled: workforce tokens have an unknown issuer and every admin
+   route returns `401`.
+
+Authorisation for both kinds uses the existing User Profile Service role lookup and role caches (the user-role cache is
+keyed by caller kind and subject). See [Catch Recording resource authorisation](./catch-recording-authorisation.md#staff-callers-and-admin-capabilities).
+The security review for this change is recorded in
+[`docs/security/workforce-authentication-review.md`](./security/workforce-authentication-review.md).
+
 ### Configuration reference
 
 All settings are in `src/config.js` (convict, `strict`). The `entra.*` and `authorization.*` groups have no
 production defaults for environment-specific values: outside a local runtime they are mandatory and the
 service refuses to start without them. Examples are synthetic. Units are in the property name.
 
-| Property                                                | Environment variable                                         | Notes                                                                                  |
-| ------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `entra.issuer`                                          | `ENTRA_ISSUER`                                               | Exact `iss`; per environment; wildcards rejected                                       |
-| `entra.audience`                                        | `ENTRA_AUDIENCE`                                             | Exact `aud`; per environment; wildcards rejected                                       |
-| `entra.oidcMetadataUrl`                                 | `ENTRA_OIDC_METADATA_URL`                                    | HTTPS; only source of `jwks_uri`; per environment                                      |
-| `entra.allowedAlgorithms`                               | `ENTRA_ALLOWED_ALGORITHMS`                                   | Default `RS256` (only supported value)                                                 |
-| `entra.userIdClaim`                                     | `ENTRA_USER_ID_CLAIM`                                        | Stable identifier claim, for example `oid`; no fallback claim                          |
-| `entra.metadataRefreshIntervalSeconds`                  | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                    | Normal metadata/JWKS refresh                                                           |
-| `entra.minimumRefreshIntervalSeconds`                   | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                     | Refresh-storm throttle, including unknown `kid`                                        |
-| `entra.requestTimeoutMs`                                | `ENTRA_REQUEST_TIMEOUT_MS`                                   | Metadata and JWKS requests                                                             |
-| `authorization.serviceId`                               | `AUTHORIZATION_SERVICE_ID`                                   | Default `catch-recording`                                                              |
-| `authorization.userRolesUrlTemplate`                    | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                      | Must contain `{entraObjectId}` once, in the path                                       |
-| `authorization.roleDefinitionsUrl`                      | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                         | Must end `/roles-definitions/services/<serviceId>`                                     |
-| `authorization.userRoleCacheTtlSeconds`                 | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                  | Default `300`                                                                          |
-| `authorization.userRoleCacheMaximumEntries`             | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`              | Bounded, LRU eviction                                                                  |
-| `authorization.roleDefinitionsCacheTtlSeconds`          | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`           | Fresh period                                                                           |
-| `authorization.roleDefinitionsCacheMaximumStaleSeconds` | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS` | Additional period after freshness during which a failed refresh may reuse the snapshot |
-| `authorization.userProfileRequestTimeoutMs`             | `USER_PROFILE_SERVICE_TIMEOUT_MS`                            | Default `2000`                                                                         |
-| `authorization.userProfileRetryCount` / `RetryDelayMs`  | `USER_PROFILE_SERVICE_RETRY_COUNT` / `_RETRY_DELAY_MS`       | Defaults `1` / `100`; only 502/503/504 are retried                                     |
+| Property                                                    | Environment variable                                          | Notes                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `entra.userIssuer`                                          | `ENTRA_USER_ISSUER`                                           | Customer tenant exact `iss`; falls back to deprecated `ENTRA_ISSUER`                   |
+| `entra.userAudience`                                        | `ENTRA_USER_AUDIENCE`                                         | Customer tenant exact `aud`; falls back to deprecated `ENTRA_AUDIENCE`                 |
+| `entra.userOidcMetadataUrl`                                 | `ENTRA_USER_OIDC_METADATA_URL`                                | HTTPS; only source of the customer `jwks_uri`; falls back to `ENTRA_OIDC_METADATA_URL` |
+| `entra.staffIssuer`                                         | `ENTRA_STAFF_ISSUER`                                          | Workforce tenant exact `iss`; all three `ENTRA_STAFF_*` or none; differs from user     |
+| `entra.staffAudience`                                       | `ENTRA_STAFF_AUDIENCE`                                        | Workforce tenant exact `aud`; wildcards rejected                                       |
+| `entra.staffOidcMetadataUrl`                                | `ENTRA_STAFF_OIDC_METADATA_URL`                               | HTTPS; only source of the workforce `jwks_uri`                                         |
+| `entra.issuer` / `entra.audience` / `entra.oidcMetadataUrl` | `ENTRA_ISSUER` / `ENTRA_AUDIENCE` / `ENTRA_OIDC_METADATA_URL` | Deprecated fallbacks for the `ENTRA_USER_*` names for one release                      |
+| `adminRoutes.enabled`                                       | `ADMIN_ROUTES_ENABLED`                                        | Default `false`; roll-back switch for `/v1/admin`                                      |
+| `entra.allowedAlgorithms`                                   | `ENTRA_ALLOWED_ALGORITHMS`                                    | Default `RS256` (only supported value)                                                 |
+| `entra.userIdClaim`                                         | `ENTRA_USER_ID_CLAIM`                                         | Stable identifier claim, for example `oid`; no fallback claim                          |
+| `entra.metadataRefreshIntervalSeconds`                      | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                     | Normal metadata/JWKS refresh                                                           |
+| `entra.minimumRefreshIntervalSeconds`                       | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                      | Refresh-storm throttle, including unknown `kid`                                        |
+| `entra.requestTimeoutMs`                                    | `ENTRA_REQUEST_TIMEOUT_MS`                                    | Metadata and JWKS requests                                                             |
+| `authorization.serviceId`                                   | `AUTHORIZATION_SERVICE_ID`                                    | Default `catch-recording`                                                              |
+| `authorization.userRolesUrlTemplate`                        | `AUTHORIZATION_USER_ROLES_URL_TEMPLATE`                       | Must contain `{entraObjectId}` once, in the path                                       |
+| `authorization.roleDefinitionsUrl`                          | `AUTHORIZATION_ROLE_DEFINITIONS_URL`                          | Must end `/roles-definitions/services/<serviceId>`                                     |
+| `authorization.userRoleCacheTtlSeconds`                     | `AUTHORIZATION_USER_ROLE_CACHE_TTL_SECONDS`                   | Default `300`                                                                          |
+| `authorization.userRoleCacheMaximumEntries`                 | `AUTHORIZATION_USER_ROLE_CACHE_MAXIMUM_ENTRIES`               | Bounded, LRU eviction                                                                  |
+| `authorization.roleDefinitionsCacheTtlSeconds`              | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_TTL_SECONDS`            | Fresh period                                                                           |
+| `authorization.roleDefinitionsCacheMaximumStaleSeconds`     | `AUTHORIZATION_ROLE_DEFINITIONS_CACHE_MAXIMUM_STALE_SECONDS`  | Additional period after freshness during which a failed refresh may reuse the snapshot |
+| `authorization.userProfileRequestTimeoutMs`                 | `USER_PROFILE_SERVICE_TIMEOUT_MS`                             | Default `2000`                                                                         |
+| `authorization.userProfileRetryCount` / `RetryDelayMs`      | `USER_PROFILE_SERVICE_RETRY_COUNT` / `_RETRY_DELAY_MS`        | Defaults `1` / `100`; only 502/503/504 are retried                                     |
 
 Values that must differ per environment: issuer, audience, metadata URL, the two User Profile Service URLs,
 and (when confirmed by the owners) timeouts, TTLs, maximum stale and cache capacity. Real values are not in

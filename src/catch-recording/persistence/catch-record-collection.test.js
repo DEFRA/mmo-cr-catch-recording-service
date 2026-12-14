@@ -27,7 +27,7 @@ describe('#catch-record-collection', () => {
     await ensureCatchRecordIndexes(db)
 
     expect(db.collection).toHaveBeenCalledExactlyOnceWith('catch-records')
-    expect(createIndex).toHaveBeenCalledTimes(2)
+    expect(createIndex).toHaveBeenCalledTimes(12)
     expect(createIndex).toHaveBeenNthCalledWith(
       1,
       { catchRecordReference: 1 },
@@ -38,5 +38,34 @@ describe('#catch-record-collection', () => {
       createdAt: -1,
       _id: 1
     })
+  })
+
+  test('ensureCatchRecordIndexes should add the additive admin query indexes', async () => {
+    const createIndex = vi.fn().mockResolvedValue(undefined)
+    const db = { collection: vi.fn().mockReturnValue({ createIndex }) }
+
+    await ensureCatchRecordIndexes(db)
+
+    expect(createIndex.mock.calls.slice(2).map(([keys]) => keys)).toEqual([
+      { 'trip.dateEnded': -1, catchRecordReference: 1 },
+      { numberOfSubmissions: 1, 'trip.dateEnded': -1, catchRecordReference: 1 },
+      {
+        lateSubmission: 1,
+        numberOfSubmissions: 1,
+        'trip.dateEnded': -1,
+        catchRecordReference: 1
+      },
+      { 'vessel.id': 1, 'trip.dateEnded': -1, catchRecordReference: 1 },
+      {
+        'createdBySnapshot.userId': 1,
+        'trip.dateEnded': -1,
+        catchRecordReference: 1
+      },
+      { channel: 1, 'trip.dateEnded': -1, catchRecordReference: 1 },
+      { searchTrigrams: 1 },
+      { vesselSearchTrigrams: 1 },
+      { creatorSearchTrigrams: 1 },
+      { adminPortSearchTrigrams: 1 }
+    ])
   })
 })

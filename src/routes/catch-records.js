@@ -15,7 +15,9 @@ import { getCatchRecordHistory } from '#/catch-recording/controller/catch-record
 import { submitCatchRecord } from '#/catch-recording/controller/submit-catch-record.js'
 import { listSubmissionArtifacts } from '#/catch-recording/controller/list-submission-artifacts.js'
 import { retrieveSubmissionArtifact } from '#/catch-recording/controller/retrieve-submission-artifact.js'
-import { Capability } from '#/authorization/capabilities.js'
+import { getCallerSnapshot } from './caller-snapshot.js'
+import { CHANNEL_VALUES } from '#/catch-recording/domain/channel-policy.js'
+import { AdminCapability, Capability } from '#/authorization/capabilities.js'
 import { protectedRoute } from '#/authorization/protected-route.js'
 import { startCatchRecordEdit } from '#/catch-recording/controller/start-catch-record-edit.js'
 import { MAX_IDEMPOTENCY_KEY_LENGTH } from '#/catch-recording/persistence/idempotency-key.js'
@@ -76,6 +78,12 @@ const createDraftPayloadSchema = Joi.object({
   catchRecordReference: Joi.string()
     .trim()
     .pattern(CATCH_RECORD_REFERENCE_PATTERN)
+    .optional(),
+  // Optional and untrusted: the controller validates it against the calling client registration
+  // (`CHANNEL_CLIENT_MAP`) and rejects a value that client may not use. No other body field - in
+  // particular no actor - is read.
+  channel: Joi.string()
+    .valid(...CHANNEL_VALUES)
     .optional()
 }).required()
 
@@ -86,6 +94,9 @@ async function createDraftCatchRecordHandler(request, h) {
     authenticationContext: request.auth.credentials,
     vesselId: request.payload?.vesselId,
     catchRecordReference: request.payload?.catchRecordReference,
+    channel: request.payload?.channel,
+    callerSnapshot: getCallerSnapshot(request),
+    channelClientMap: config.get('channelClientMap'),
     idempotencyKey: request.headers['idempotency-key'],
     businessTimezone: config.get('businessTimezone'),
     correlationId: getTraceId()
@@ -108,20 +119,26 @@ async function retrieveCatchRecordHandler(request, h) {
   return h.response(response).code(HTTP_STATUS_OK)
 }
 
+// `limit` is the original form and is mutually exclusive with the additive `page`/`pageSize` form (F-6.4)
 const catchRecordHistoryQuerySchema = Joi.object({
-  limit: Joi.number()
-    .integer()
-    .min(1)
-    .max(MAX_LIST_QUERY_LIMIT)
-    .default(DEFAULT_LIST_LIMIT)
+  limit: Joi.number().integer().min(1).max(MAX_LIST_QUERY_LIMIT),
+  page: Joi.number().integer().min(1),
+  pageSize: Joi.number().integer().min(1).max(MAX_LIST_QUERY_LIMIT)
 })
+  .nand('limit', 'page')
+  .nand('limit', 'pageSize')
 
 async function getCatchRecordHistoryHandler(request, h) {
+  const { limit, page, pageSize } = request.query
+  const isPaginated = page !== undefined || pageSize !== undefined
+
   const response = await getCatchRecordHistory({
     db: request.db,
     authenticationContext: request.auth.credentials,
     catchRecordId: request.params.catchRecordId,
-    limit: request.query.limit
+    ...(isPaginated
+      ? { page: page ?? 1, pageSize: pageSize ?? DEFAULT_LIST_LIMIT }
+      : { limit: limit ?? DEFAULT_LIST_LIMIT })
   })
 
   return h.response(response).code(HTTP_STATUS_OK)
@@ -156,6 +173,7 @@ async function replaceCatchRecordHandler(request, h) {
     expectedVersion: Number(request.headers['if-match']),
     payload: request.payload,
     businessTimezone: config.get('businessTimezone'),
+    callerSnapshot: getCallerSnapshot(request),
     correlationId: getTraceId()
   })
 
@@ -200,6 +218,7 @@ async function saveCatchRecordSectionHandler(request, h) {
     section: request.payload.section,
     data: request.payload.data,
     businessTimezone: config.get('businessTimezone'),
+    callerSnapshot: getCallerSnapshot(request),
     correlationId: getTraceId()
   })
 
@@ -221,9 +240,9 @@ const submissionHeadersSchema = Joi.object({
     .optional()
 }).unknown(true)
 
-/** Amendment reason: 1-200 letters, digits or spaces (after trimming). */
-const MAX_AMENDMENT_REASON_LENGTH = 200
-const AMENDMENT_REASON_PATTERN = /^[A-Za-z0-9 ]+$/
+/** Amendment reason: 1-500 characters of plain text (after trimming) - no control or format characters. */
+const MAX_AMENDMENT_REASON_LENGTH = 500
+const AMENDMENT_REASON_PATTERN = /^[^\p{C}]+$/u
 
 const startEditPayloadSchema = Joi.object({
   amendmentReason: Joi.string()
@@ -244,7 +263,11 @@ async function submitCatchRecordHandler(request, h) {
     expectedVersion: Number(request.headers['if-match']),
     idempotencyKey: request.headers['idempotency-key'],
     maxPdfRenderedItems: config.get('catchArtifacts.maxPdfRenderedItems'),
-    correlationId: getTraceId()
+    businessTimezone: config.get('businessTimezone'),
+    lateSubmissionThresholdDays: config.get('lateSubmissionThresholdDays'),
+    callerSnapshot: getCallerSnapshot(request),
+    correlationId: getTraceId(),
+    logger: request.logger
   })
 
   return h.response(response).code(HTTP_STATUS_OK)
@@ -296,6 +319,7 @@ async function startCatchRecordEditHandler(request, h) {
     catchRecordId: request.params.catchRecordId,
     expectedVersion: Number(request.headers['if-match']),
     amendmentReason: request.payload.amendmentReason,
+    callerSnapshot: getCallerSnapshot(request),
     idempotencyKey: request.headers['idempotency-key']
   })
 
@@ -348,7 +372,10 @@ export const catchRecords = [
     method: 'PUT',
     path: CATCH_RECORD_PATH,
     options: {
-      ...protectedRoute({ capability: Capability.UPDATE }),
+      ...protectedRoute({
+        capability: Capability.UPDATE,
+        staffCapability: AdminCapability.AMEND
+      }),
       payload: { maxBytes: MAX_COMPLETE_REPLACEMENT_PAYLOAD_BYTES },
       validate: {
         params: catchRecordIdParamsSchema,
@@ -386,7 +413,10 @@ export const catchRecords = [
     method: 'PATCH',
     path: CATCH_RECORD_PATH,
     options: {
-      ...protectedRoute({ capability: Capability.UPDATE }),
+      ...protectedRoute({
+        capability: Capability.UPDATE,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: expectedVersionHeadersSchema,
@@ -399,7 +429,10 @@ export const catchRecords = [
     method: 'POST',
     path: `${CATCH_RECORD_PATH}/submission`,
     options: {
-      ...protectedRoute({ capability: Capability.SUBMIT }),
+      ...protectedRoute({
+        capability: Capability.SUBMIT,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: submissionHeadersSchema
@@ -433,7 +466,10 @@ export const catchRecords = [
     method: 'POST',
     path: `${CATCH_RECORD_PATH}/edit-start`,
     options: {
-      ...protectedRoute({ capability: Capability.AMEND }),
+      ...protectedRoute({
+        capability: Capability.AMEND,
+        staffCapability: AdminCapability.AMEND
+      }),
       validate: {
         params: catchRecordIdParamsSchema,
         headers: submissionHeadersSchema,

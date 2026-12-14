@@ -72,6 +72,10 @@ function buildFakeCollection({ uniqueIndexFields } = {}) {
 
 function buildFakeDb() {
   const collections = {
+    'catch-entries': {
+      bulkWrite: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ deletedCount: 0 }))
+    },
     'catch-records': buildFakeCollection(),
     'catch-record-history': buildFakeCollection(),
     'catch-idempotency-claims': buildFakeCollection({
@@ -186,7 +190,213 @@ function authenticationContext(userId = OWNER_USER_ID) {
   return Object.freeze({ userId, scopes: Object.freeze([]) })
 }
 
+describe('#submitCatchRecord admin metadata', () => {
+  const callerSnapshot = {
+    displayName: 'A Fisher',
+    roleName: null,
+    grantedRoles: [{ vesselId: newDraftExample.vessel.id, roleId: 'skipper' }]
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function submitAt(isoNow, fixture, overrides = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(isoNow))
+    const db = buildFakeDb()
+    seedCatchRecord(db, fixture)
+    const catchArtifactStore = buildFakeCatchArtifactStore()
+
+    await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore,
+      authenticationContext: authenticationContext(),
+      catchRecordId: fixture.id,
+      expectedVersion: fixture.version,
+      businessTimezone: 'Europe/London',
+      lateSubmissionThresholdDays: 2,
+      callerSnapshot,
+      ...overrides
+    })
+
+    const update = db.collections['catch-records'].findOneAndUpdate.mock.calls
+      .map(([, change]) => change)
+      .find((change) => change.$push?.submissions)
+    const snapshotObject = [...catchArtifactStore.objects.values()].find(
+      (object) => object.contentType !== 'application/pdf'
+    )
+
+    return {
+      db,
+      update,
+      snapshot: JSON.parse(snapshotObject.body.toString('utf8'))
+    }
+  }
+
+  const tripEnd = newDraftExample.trip.dateEnded
+
+  test('Should record first-submission metadata atomically and in the snapshot', async () => {
+    const { update, snapshot } = await submitAt(
+      `${tripEnd}T10:00:00Z`,
+      newDraftExample
+    )
+
+    expect(update.$set.lateSubmission).toBe(false)
+    expect(update.$set.receivedAt).toBe(`${tripEnd}T10:00:00.000Z`)
+    expect(update.$set.retainedCatch).toBe(true)
+    expect(update.$push.submissions).toMatchObject({
+      number: 1,
+      amendment: null,
+      lateSubmission: false,
+      actor: {
+        kind: 'user',
+        id: OWNER_USER_ID,
+        displayName: 'A Fisher',
+        role: 'Skipper (Master)'
+      }
+    })
+    expect(snapshot).toMatchObject({
+      lateSubmission: false,
+      receivedAt: `${tripEnd}T10:00:00.000Z`,
+      amendment: null
+    })
+    expect(snapshot).not.toHaveProperty('submissions')
+    expect(snapshot).not.toHaveProperty('historySequence')
+    expect(snapshot).not.toHaveProperty('retainedCatch')
+  })
+
+  test.each([
+    ['D+2 is received on time', 2, false],
+    ['D+3 is late', 3, true]
+  ])('Should classify a first submission at %s', async (_name, days, late) => {
+    const submittedOn = new Date(`${tripEnd}T12:00:00Z`)
+    submittedOn.setUTCDate(submittedOn.getUTCDate() + days)
+
+    const { update, snapshot } = await submitAt(
+      submittedOn.toISOString(),
+      newDraftExample
+    )
+
+    expect(update.$set.lateSubmission).toBe(late)
+    expect(snapshot.lateSubmission).toBe(late)
+  })
+
+  test('Should never classify a record as late when no threshold is configured', async () => {
+    const { update } = await submitAt('2030-01-01T12:00:00Z', newDraftExample, {
+      lateSubmissionThresholdDays: null
+    })
+
+    expect(update.$set.lateSubmission).toBe(false)
+  })
+
+  test('Should emit a system COMPLETED event only after the first submission', async () => {
+    const first = await submitAt(`${tripEnd}T10:00:00Z`, newDraftExample)
+    const firstEvents = first.db.collections[
+      'catch-record-history'
+    ].insertOne.mock.calls.map(([event]) => event)
+
+    expect(firstEvents.map((event) => event.eventType)).toEqual([
+      'SUBMITTED',
+      'COMPLETED'
+    ])
+    expect(firstEvents[1]).toMatchObject({
+      actorUserId: 'system',
+      actor: { kind: 'system', id: 'system' }
+    })
+    expect(firstEvents.map((event) => event.sequence)).toEqual([1, 2])
+
+    const amendedAt = '2030-01-01T12:00:00Z'
+    const resubmission = await submitAt(amendedAt, amendedDraftExample)
+    const events = resubmission.db.collections[
+      'catch-record-history'
+    ].insertOne.mock.calls.map(([event]) => event.eventType)
+
+    expect(events).toEqual(['RESUBMITTED'])
+  })
+
+  test('Should carry the stored late flag and attribute the root amendment to a resubmission', async () => {
+    const amendment = {
+      reason: 'Corrected landing weight',
+      amendedBy: { kind: 'user', id: OWNER_USER_ID },
+      amendedAt: '2030-01-01T09:00:00.000Z'
+    }
+    const fixture = {
+      ...amendedDraftExample,
+      lateSubmission: true,
+      receivedAt: '2026-10-09T10:00:00.000Z',
+      channel: 'web',
+      amendment
+    }
+
+    const { update, snapshot } = await submitAt('2030-01-01T12:00:00Z', fixture)
+
+    expect(update.$set).not.toHaveProperty('lateSubmission')
+    expect(update.$set).not.toHaveProperty('receivedAt')
+    expect(snapshot).toMatchObject({
+      lateSubmission: true,
+      receivedAt: '2026-10-09T10:00:00.000Z',
+      channel: 'web',
+      amendment
+    })
+    expect(update.$push.submissions).toMatchObject({
+      number: 2,
+      channel: 'web',
+      lateSubmission: true,
+      amendment
+    })
+  })
+})
+
 describe('#submitCatchRecord', () => {
+  test('Should refresh the catch entries read model after the commit', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+
+    await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore: buildFakeCatchArtifactStore(),
+      authenticationContext: authenticationContext(),
+      catchRecordId: CATCH_RECORD_ID,
+      expectedVersion: newDraftExample.version
+    })
+
+    const operations =
+      db.collections['catch-entries'].bulkWrite.mock.calls[0][0]
+    expect(operations.length).toBeGreaterThan(0)
+    expect(operations[0].replaceOne.replacement).toMatchObject({
+      recordId: CATCH_RECORD_ID,
+      numberOfSubmissions: 1
+    })
+  })
+
+  test('Should still submit, and log, when the catch entries refresh fails', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+    db.collections['catch-entries'].bulkWrite.mockRejectedValue(
+      new Error('write failed')
+    )
+    const logger = { error: vi.fn() }
+
+    const response = await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore: buildFakeCatchArtifactStore(),
+      authenticationContext: authenticationContext(),
+      catchRecordId: CATCH_RECORD_ID,
+      expectedVersion: newDraftExample.version,
+      logger
+    })
+
+    expect(response.status).toBe('SUBMITTED')
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ catchRecordId: CATCH_RECORD_ID }),
+      expect.stringContaining('refresh failed')
+    )
+  })
+
   test('Should submit an eligible never-submitted draft for the first time', async () => {
     const db = buildFakeDb()
     seedCatchRecord(db, newDraftExample)
@@ -529,5 +739,177 @@ describe('#submitCatchRecord', () => {
         expectedVersion: newDraftExample.version
       })
     ).rejects.toMatchObject({ code: 'ARTIFACT_RETRIEVAL_FAILED' })
+  })
+})
+
+describe('#submitCatchRecord staff amendment', () => {
+  const STAFF_USER_ID = 'staff-user-1'
+  const staffContext = Object.freeze({
+    userId: STAFF_USER_ID,
+    kind: 'staff',
+    scopes: Object.freeze([])
+  })
+  const staffSnapshot = {
+    displayName: 'Helen Helpline',
+    roleName: 'Helpline',
+    grantedRoles: []
+  }
+  const staffAmendment = {
+    reason: 'Fisher phoned in a corrected weight',
+    amendedBy: {
+      kind: 'staff',
+      id: STAFF_USER_ID,
+      displayName: 'Helen Helpline',
+      role: 'Helpline'
+    },
+    amendedAt: '2030-01-01T09:00:00.000Z'
+  }
+  const createdBySnapshot = {
+    userId: OWNER_USER_ID,
+    displayName: 'A Fisher',
+    vesselRole: 'Skipper (Master)'
+  }
+  const fixture = {
+    ...amendedDraftExample,
+    channel: 'app',
+    amendment: staffAmendment,
+    createdBySnapshot
+  }
+
+  async function staffSubmit(overrides = {}) {
+    const db = buildFakeDb()
+    seedCatchRecord(db, fixture)
+    const catchArtifactStore = buildFakeCatchArtifactStore()
+    const response = await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore,
+      authenticationContext: staffContext,
+      catchRecordId: fixture.id,
+      expectedVersion: fixture.version,
+      callerSnapshot: staffSnapshot,
+      ...overrides
+    })
+    return { db, response, catchArtifactStore }
+  }
+
+  test('Should resubmit as the staff actor on the helpline channel without changing the owner or creator', async () => {
+    const { db, response, catchArtifactStore } = await staffSubmit()
+
+    const [filter, change] = db.collections[
+      'catch-records'
+    ].findOneAndUpdate.mock.calls.find(
+      ([, update]) => update.$push?.submissions
+    )
+    expect(filter.ownerUserId).toBe(OWNER_USER_ID)
+    expect(change.$push.submissions).toMatchObject({
+      number: 2,
+      channel: 'helpline',
+      actor: {
+        kind: 'staff',
+        id: STAFF_USER_ID,
+        displayName: 'Helen Helpline',
+        role: 'Helpline'
+      },
+      amendment: staffAmendment
+    })
+    expect(change.$set).not.toHaveProperty('createdBySnapshot')
+    expect(response.submittedBy).toBe(OWNER_USER_ID)
+
+    const snapshot = JSON.parse(
+      [...catchArtifactStore.objects.values()]
+        .find((object) => object.contentType !== 'application/pdf')
+        .body.toString('utf8')
+    )
+    expect(snapshot).toMatchObject({
+      channel: 'helpline',
+      createdBySnapshot,
+      amendment: staffAmendment,
+      submittedBy: OWNER_USER_ID
+    })
+
+    const history =
+      db.collections['catch-record-history'].insertOne.mock.calls[0][0]
+    expect(history).toMatchObject({
+      eventType: 'RESUBMITTED',
+      ownerUserId: OWNER_USER_ID,
+      actorUserId: STAFF_USER_ID,
+      actor: { kind: 'staff', id: STAFF_USER_ID },
+      channel: 'helpline'
+    })
+  })
+
+  test('Should scope the idempotency claim to the staff caller, not the record owner', async () => {
+    const { db } = await staffSubmit({ idempotencyKey: 'staff-key-1' })
+
+    const claim =
+      db.collections['catch-idempotency-claims'].insertOne.mock.calls[0][0]
+    expect(claim.ownerUserId).toBe(STAFF_USER_ID)
+  })
+
+  test('Should refuse a staff submission of a never-submitted draft without writing anything', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, newDraftExample)
+
+    await expect(
+      submitCatchRecord({
+        db,
+        referenceDataClient: fakeReferenceDataClient(),
+        catchArtifactStore: buildFakeCatchArtifactStore(),
+        authenticationContext: staffContext,
+        catchRecordId: newDraftExample.id,
+        expectedVersion: newDraftExample.version
+      })
+    ).rejects.toMatchObject({
+      category: 'AUTHORISATION_FAILURE',
+      code: 'ADMIN_ACTION_NOT_PERMITTED'
+    })
+
+    expect(
+      db.collections['catch-records'].findOneAndUpdate
+    ).not.toHaveBeenCalled()
+    expect(
+      db.collections['catch-record-history'].insertOne
+    ).not.toHaveBeenCalled()
+  })
+
+  test('Should report a record that does not exist as not found to staff', async () => {
+    await expect(
+      submitCatchRecord({
+        db: buildFakeDb(),
+        referenceDataClient: fakeReferenceDataClient(),
+        catchArtifactStore: buildFakeCatchArtifactStore(),
+        authenticationContext: staffContext,
+        catchRecordId: 'no-such-record',
+        expectedVersion: 1
+      })
+    ).rejects.toMatchObject({ code: 'CATCH_RECORD_NOT_FOUND' })
+  })
+
+  test('Should keep the stored channel for an ordinary fisher resubmission', async () => {
+    const db = buildFakeDb()
+    seedCatchRecord(db, {
+      ...fixture,
+      amendment: {
+        ...staffAmendment,
+        amendedBy: { kind: 'user', id: OWNER_USER_ID }
+      }
+    })
+
+    await submitCatchRecord({
+      db,
+      referenceDataClient: fakeReferenceDataClient(),
+      catchArtifactStore: buildFakeCatchArtifactStore(),
+      authenticationContext: authenticationContext(),
+      catchRecordId: fixture.id,
+      expectedVersion: fixture.version
+    })
+
+    const [, change] = db.collections[
+      'catch-records'
+    ].findOneAndUpdate.mock.calls.find(
+      ([, update]) => update.$push?.submissions
+    )
+    expect(change.$push.submissions.channel).toBe('app')
   })
 })

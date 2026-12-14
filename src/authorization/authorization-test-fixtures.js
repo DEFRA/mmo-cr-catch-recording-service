@@ -10,8 +10,12 @@ export const TEST_ACTORS = Object.freeze({
   'token-1': 'owner-1',
   'test-token-1': 'owner-1',
   'test-actor-token': 'owner-1',
-  'other-owner-token': 'a-different-owner'
+  'other-owner-token': 'a-different-owner',
+  'staff-token': 'staff-1'
 })
+
+/** Tokens the stub validator reports as coming from the trusted staff tenant. */
+export const STAFF_TEST_TOKENS = Object.freeze(['staff-token'])
 
 /**
  * A test double for the Step 03 access-token validator: it accepts only the synthetic tokens in
@@ -26,7 +30,11 @@ export function createStubValidator(actors = TEST_ACTORS) {
           : null
 
       return Object.hasOwn(actors, token)
-        ? { ok: true, claims: Object.freeze({ oid: actors[token] }) }
+        ? {
+            ok: true,
+            claims: Object.freeze({ oid: actors[token] }),
+            ...(STAFF_TEST_TOKENS.includes(token) && { kind: 'staff' })
+          }
         : { ok: false, reason: 'INVALID_TOKEN', source: 'credentials' }
     }
   }

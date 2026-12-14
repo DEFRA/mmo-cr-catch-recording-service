@@ -8,6 +8,7 @@ import { requestLogger } from '#/plugins/request-logger.js'
 import { mongoDb } from '#/plugins/mongodb.js'
 import { errorMapping } from '#/plugins/error-mapping.js'
 import { securityTelemetry } from '#/plugins/security-telemetry.js'
+import { auditOutbox } from '#/plugins/audit-outbox.js'
 import { entraSigningKeys } from '#/plugins/entra-signing-keys.js'
 import { entraAuthentication } from '#/plugins/entra-authentication.js'
 import { userProfile } from '#/plugins/user-profile-client.js'
@@ -99,6 +100,8 @@ export async function createServer() {
   // secureContext       - loads CA certificates from environment config
   // pulse               - provides shutdown handlers
   // mongoDb             - sets up mongo connection pool and attaches to `server` and `request` objects
+  // auditOutbox         - switches audit event emission on and runs the outbox relay to the User Profile
+  //                       Service; does nothing while AUDIT_OUTBOX_ENABLED is false
   // errorMapping        - central onPreResponse boundary mapping errors to the safe public HTTP contract
   // securityTelemetry   - decorates `server.securityTelemetry`: the bounded, privacy-safe logging and
   //                       metrics sink shared by every authentication and authorization component
@@ -133,6 +136,16 @@ export async function createServer() {
       options: config.get('mongo')
     },
     securityTelemetry,
+    {
+      plugin: auditOutbox,
+      options: {
+        audit: config.get('audit'),
+        userProfile: {
+          baseUrl: config.get('authorization.userProfileBaseUrl'),
+          serviceToken: config.get('authorization.userProfileServiceToken')
+        }
+      }
+    },
     errorMapping,
     ...authorizationPlugins(),
     {

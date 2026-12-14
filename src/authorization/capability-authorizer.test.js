@@ -289,6 +289,28 @@ describe('#createCapabilityAuthorizer', () => {
       expect(Object.isFrozen(create.grantedVesselIds)).toBe(true)
     })
 
+    test('Should expose the granting vessel-scoped roles and the published principal for metadata snapshots', async () => {
+      const principal = { displayName: 'A Fisher', roleName: 'Owner' }
+      const harness = createHarness({
+        roles: {
+          ...rolesResult(['VRO5--Owner', 'PLDN--ReadOnlyUser']),
+          value: {
+            ...rolesResult([]).value,
+            roleIds: ['VRO5--Owner', 'PLDN--ReadOnlyUser'],
+            principal
+          }
+        }
+      })
+
+      const create = await decide(harness, CREATE)
+
+      expect(create.grantedRoles).toEqual([
+        { vesselId: 'VRO5', roleId: 'Owner' }
+      ])
+      expect(Object.isFrozen(create.grantedRoles)).toBe(true)
+      expect(create.principal).toEqual(principal)
+    })
+
     test('Should allow a capability for a vessel only when a role for that exact vessel grants it', async () => {
       const harness = createHarness({
         roles: rolesResult(['VRO5--Owner', 'PLDN--ReadOnlyUser'])
