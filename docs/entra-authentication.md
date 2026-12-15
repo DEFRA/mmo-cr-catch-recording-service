@@ -4,7 +4,7 @@
 > The document has one section per implementation step and states what is implemented **now**. The legacy
 > Authentication Service flow was removed (see [Legacy authentication removal](#legacy-authentication-removal-step-14));
 > [`catch-recording-authentication.md`](./catch-recording-authentication.md) is only a pointer. Configuration
-> names are listed in [`configuration-decisions.md`](./configuration-decisions.md) and `.env.sample`. For
+> names are listed in [`configuration-decisions.md`](./configuration-decisions.md) and `.env.example`. For
 > operations, start with the [conformance review and readiness](#architecture-conformance-and-operational-readiness-step-16)
 > section at the end.
 
@@ -753,7 +753,7 @@ Status totals: 14 Conformant, 4 Partially Conformant (AU-3, CA-2, EM-2, OB-2), 1
 
 | Topic                                             | Where documented                                                                                                                                   |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entra and authorization configuration, env vars   | this section, [configuration-decisions.md](./configuration-decisions.md), `.env.sample`, README                                                    |
+| Entra and authorization configuration, env vars   | this section, [configuration-decisions.md](./configuration-decisions.md), `.env.example`, README                                                   |
 | OIDC metadata, JWKS, rollover, token validation   | Steps 02-03 sections above                                                                                                                         |
 | Stable identifier, user context                   | Step 04                                                                                                                                            |
 | User Profile Service, response validation, caches | Steps 05-08                                                                                                                                        |

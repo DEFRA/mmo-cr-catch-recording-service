@@ -634,7 +634,7 @@ Decisions recorded:
 - **Maximum stale semantics.** `roleDefinitionsCacheMaximumStaleSeconds` is the extra window _after_ the
   TTL, not a total age. Both must be positive integers. The user-role cache has no stale window.
 - Initial values for the approved-but-unspecified numbers (cache size, role-definition TTL/maximum stale,
-  refresh intervals) must be supplied by the Identity/DevOps owners per environment; `.env.sample` values
+  refresh intervals) must be supplied by the Identity/DevOps owners per environment; `.env.example` values
   are illustrative only.
 - The mock User Profile Service needs no authentication at this stage; production service-to-service
   authentication remains a future production concern.
