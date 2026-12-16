@@ -9,15 +9,24 @@ const FORMULA_PREFIXES = new Set(['=', '+', '-', '@', '\t', '\r'])
 const MUST_QUOTE = /[",\r\n]/u
 
 /**
- * Explicit text conversion; objects and arrays keep their `String()` form.
+ * Explicit text conversion. Primitives keep their `String()` form; any other value (never produced by
+ * the export builders) is JSON-encoded rather than rendered as `[object Object]`.
  *
  * @param {unknown} value a non-nullish value
  * @returns {string} the value's text
  */
 export function toText(value) {
-  return typeof value === 'string'
-    ? value
-    : String(/** @type {string|boolean|bigint} */ (value))
+  switch (typeof value) {
+    case 'string':
+      return value
+    case 'number':
+    case 'boolean':
+    case 'bigint':
+    case 'symbol':
+      return String(value)
+    default:
+      return JSON.stringify(value) ?? ''
+  }
 }
 
 /**
