@@ -1,5 +1,7 @@
 import { ObjectId } from 'mongodb'
 
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
 import { getCatchRecordCollection } from './catch-record-collection.js'
 import { getCatchHistoryCollection } from './catch-history-collection.js'
 import { toHistoryDocument, toHistoryEvent } from './catch-history-mapper.js'
@@ -13,6 +15,11 @@ import {
   malformedHistoryDocumentError,
   unexpectedHistoryPersistenceError
 } from './catch-history-errors.js'
+
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-HISTORY'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
 
 export {
   ensureCatchHistoryIndexes,
@@ -111,10 +118,28 @@ export async function appendCatchHistoryEvent(db, input) {
     const result = await collection.insertOne(document)
     insertedId = result.insertedId
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      reference: event.catchRecordId,
+      entity: LOG_ENTITY,
+      fn: 'appendCatchHistoryEvent',
+      message: FAILURE,
+      data: { eventType: event.eventType },
+      error
+    })
     throw unexpectedHistoryPersistenceError(error)
   }
 
-  return mapStoredDocument({ ...document, _id: insertedId })
+  const appended = mapStoredDocument({ ...document, _id: insertedId })
+  logDebug({
+    journey: LOG_JOURNEY,
+    reference: event.catchRecordId,
+    entity: LOG_ENTITY,
+    fn: 'appendCatchHistoryEvent',
+    message: SUCCESS,
+    data: { eventType: event.eventType }
+  })
+  return appended
 }
 
 /**
@@ -157,10 +182,28 @@ export async function listCatchHistoryEventsForOwner(
       .limit(limit)
       .toArray()
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      reference: catchRecordId,
+      entity: LOG_ENTITY,
+      fn: 'listCatchHistoryEventsForOwner',
+      message: FAILURE,
+      data: { limit },
+      error
+    })
     throw unexpectedHistoryPersistenceError(error)
   }
 
-  return documents.map((document) => mapStoredDocument(document))
+  const events = documents.map((document) => mapStoredDocument(document))
+  logDebug({
+    journey: LOG_JOURNEY,
+    reference: catchRecordId,
+    entity: LOG_ENTITY,
+    fn: 'listCatchHistoryEventsForOwner',
+    message: SUCCESS,
+    data: { limit, count: events.length }
+  })
+  return events
 }
 
 const HISTORY_READ_PREFERENCE = 'secondaryPreferred'
@@ -190,13 +233,28 @@ async function readHistoryPage({ collection, filter, sort, page, pageSize }) {
       readPreference: HISTORY_READ_PREFERENCE
     })
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      reference: filter.catchRecordId,
+      entity: LOG_ENTITY,
+      fn: 'readHistoryPage',
+      message: FAILURE,
+      data: { page, pageSize },
+      error
+    })
     throw unexpectedHistoryPersistenceError(error)
   }
 
-  return {
-    events: documents.map((document) => mapStoredDocument(document)),
-    totalItems
-  }
+  const events = documents.map((document) => mapStoredDocument(document))
+  logDebug({
+    journey: LOG_JOURNEY,
+    reference: filter.catchRecordId,
+    entity: LOG_ENTITY,
+    fn: 'readHistoryPage',
+    message: SUCCESS,
+    data: { page, pageSize, count: events.length, totalItems }
+  })
+  return { events, totalItems }
 }
 
 /**

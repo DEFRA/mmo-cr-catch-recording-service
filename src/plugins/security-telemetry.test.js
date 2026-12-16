@@ -28,7 +28,7 @@ describe('#securityTelemetry', () => {
 
     expect(logs.info).toHaveBeenCalledWith(
       { event: 'oidc.refresh', outcome: 'success', durationMs: 3 },
-      'm'
+      '[AUTHENTICATION][SIGNING-KEYS][refreshSigningKeys][SUCCESS][{"durationMs":3}]'
     )
     expect(metrics.counter).toHaveBeenCalledWith('authSigningKeyRefreshes', 1, {
       outcome: 'success'

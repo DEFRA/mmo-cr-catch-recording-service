@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 import { normaliseTrip } from '#/catch-recording/normalization/sections/trip.js'
 import { normalisePairFishing } from '#/catch-recording/normalization/sections/pair-fishing.js'
 import { normaliseGears } from '#/catch-recording/normalization/sections/gears.js'
@@ -25,6 +26,10 @@ import { reconcileGears } from './gears/reconcile-gears.js'
 import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { resolveRecordAccess } from './record-access.js'
+
+function trace(log, fn, message, fields) {
+  log({ journey: 'DRAFT-SAVE', entity: 'CATCH-RECORD', fn, message, ...fields })
+}
 
 /**
  * Step 20 (generic section PATCH pipeline) + Step 21 (trip, ports, and pair-fishing section handlers),
@@ -247,6 +252,20 @@ async function resolveSectionValue({
   return normalisedSection
 }
 
+function prepareSection(section, data, businessTimezone) {
+  const normalised = SECTION_NORMALISERS[section](data)
+  const normalisedSection =
+    section === 'trip'
+      ? applyTrustedBusinessDate(normalised, businessTimezone)
+      : normalised
+
+  const validationResult = SECTION_VALIDATORS[section](normalisedSection)
+  if (!validationResult.valid) {
+    throw sectionValidationError(validationResult.issues)
+  }
+  return normalisedSection
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -273,78 +292,77 @@ export async function saveCatchRecordSection({
   correlationId,
   callerSnapshot
 }) {
-  if (!SECTION_ALLOW_LIST.includes(section)) {
-    throw unsupportedSectionError()
-  }
+  try {
+    if (!SECTION_ALLOW_LIST.includes(section)) {
+      throw unsupportedSectionError()
+    }
 
-  const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
-    db,
-    authenticationContext,
-    catchRecordId,
-    callerSnapshot
-  })
-  const normalise = SECTION_NORMALISERS[section]
-  const validate = SECTION_VALIDATORS[section]
+    const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
+      db,
+      authenticationContext,
+      catchRecordId,
+      callerSnapshot
+    })
+    const normalisedSection = prepareSection(section, data, businessTimezone)
 
-  let normalisedSection = normalise(data)
-
-  if (section === 'trip') {
-    normalisedSection = applyTrustedBusinessDate(
+    const sectionValue = await resolveSectionValue({
+      db,
+      section,
       normalisedSection,
-      businessTimezone
-    )
+      referenceDataClient,
+      catchRecordId,
+      ownerUserId,
+      correlationId
+    })
+
+    const now = trustedNowIso()
+
+    const updated = await applySectionUpdate(db, {
+      id: catchRecordId,
+      ownerUserId,
+      expectedVersion,
+      changes: {
+        [section]: sectionValue,
+        updatedAt: now,
+        updatedBy: ownerUserId
+      },
+      allowedFields: SECTION_ALLOW_LIST
+    })
+
+    if (!updated) {
+      throw catchRecordNotFoundError()
+    }
+
+    // Step 38: an amendment save (the patched record is now an amended draft - `DRAFT` with prior
+    // submissions) is recorded as a distinct event type from an ordinary never-submitted-draft section
+    // save. Checking the *updated* document (not a separate pre-read) is sufficient: `applySectionUpdate`
+    // never touches `numberOfSubmissions`, so its before/after value is identical.
+    const eventType = isAmendedDraft(updated)
+      ? CATCH_HISTORY_EVENT_TYPES.AMENDMENT_SECTION_SAVED
+      : CATCH_HISTORY_EVENT_TYPES.SECTION_SAVED
+
+    await appendCatchHistoryEvent(db, {
+      catchRecordId,
+      ownerUserId,
+      eventType,
+      timestamp: now,
+      actorUserId: callerUserId,
+      ...(actor ? { actor } : {}),
+      metadata: { section }
+    })
+
+    trace(logInfo, 'saveCatchRecordSection', 'SUCCESS', {
+      reference: updated.catchRecordReference ?? catchRecordId,
+      data: { id: catchRecordId, section, version: updated.version }
+    })
+
+    return buildStandardSaveResponse(updated, section)
+  } catch (error) {
+    trace(logError, 'saveCatchRecordSection', 'FAILURE', {
+      reference: catchRecordId,
+      data: { section },
+      error
+    })
+    throw error
   }
-
-  const validationResult = validate(normalisedSection)
-  if (!validationResult.valid) {
-    throw sectionValidationError(validationResult.issues)
-  }
-
-  const sectionValue = await resolveSectionValue({
-    db,
-    section,
-    normalisedSection,
-    referenceDataClient,
-    catchRecordId,
-    ownerUserId,
-    correlationId
-  })
-
-  const now = trustedNowIso()
-
-  const updated = await applySectionUpdate(db, {
-    id: catchRecordId,
-    ownerUserId,
-    expectedVersion,
-    changes: {
-      [section]: sectionValue,
-      updatedAt: now,
-      updatedBy: ownerUserId
-    },
-    allowedFields: SECTION_ALLOW_LIST
-  })
-
-  if (!updated) {
-    throw catchRecordNotFoundError()
-  }
-
-  // Step 38: an amendment save (the patched record is now an amended draft - `DRAFT` with prior
-  // submissions) is recorded as a distinct event type from an ordinary never-submitted-draft section
-  // save. Checking the *updated* document (not a separate pre-read) is sufficient: `applySectionUpdate`
-  // never touches `numberOfSubmissions`, so its before/after value is identical.
-  const eventType = isAmendedDraft(updated)
-    ? CATCH_HISTORY_EVENT_TYPES.AMENDMENT_SECTION_SAVED
-    : CATCH_HISTORY_EVENT_TYPES.SECTION_SAVED
-
-  await appendCatchHistoryEvent(db, {
-    catchRecordId,
-    ownerUserId,
-    eventType,
-    timestamp: now,
-    actorUserId: callerUserId,
-    ...(actor ? { actor } : {}),
-    metadata: { section }
-  })
-
-  return buildStandardSaveResponse(updated, section)
 }

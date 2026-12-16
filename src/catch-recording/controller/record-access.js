@@ -1,9 +1,25 @@
-import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import {
+  ApplicationError,
+  isApplicationError
+} from '#/common/helpers/errors/application-error.js'
+import {
+  logDebug,
+  logError,
+  logWarn
+} from '#/common/helpers/logging/trace-log.js'
 import {
   ACTOR_KINDS,
   buildCallerActor
 } from '#/catch-recording/domain/record-metadata.js'
 import { findCatchRecordById } from '#/catch-recording/persistence/catch-persistence.js'
+
+const LOG_JOURNEY = 'CATCH-RETRIEVAL'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * Who is acting on a catch record and whose record it is (Admin UI Support F-5.1, F-5.2).
@@ -55,34 +71,60 @@ export async function resolveRecordAccess({
   catchRecordId,
   callerSnapshot
 }) {
-  const callerUserId = authenticationContext?.userId
+  try {
+    const callerUserId = authenticationContext?.userId
 
-  if (authenticationContext?.kind !== ACTOR_KINDS.STAFF) {
-    return Object.freeze({
-      ownerUserId: callerUserId,
+    if (authenticationContext?.kind !== ACTOR_KINDS.STAFF) {
+      trace(logDebug, 'resolveRecordAccess', SUCCESS, {
+        reference: catchRecordId,
+        data: { isStaff: false }
+      })
+      return Object.freeze({
+        ownerUserId: callerUserId,
+        callerUserId,
+        isStaff: false
+      })
+    }
+
+    const catchRecord = await findCatchRecordById(db, { id: catchRecordId })
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    const hasSubmissions = catchRecord.numberOfSubmissions > 0
+    if (!hasSubmissions) {
+      throw adminActionNotPermittedError()
+    }
+
+    const access = Object.freeze({
+      ownerUserId: catchRecord.ownerUserId,
       callerUserId,
-      isStaff: false,
-      actor: undefined
+      isStaff: true,
+      actor: buildCallerActor({
+        authenticationContext,
+        callerSnapshot,
+        vesselId: catchRecord.vessel?.id
+      })
     })
-  }
 
-  const catchRecord = await findCatchRecordById(db, { id: catchRecordId })
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
-  }
-
-  if (!(catchRecord.numberOfSubmissions > 0)) {
-    throw adminActionNotPermittedError()
-  }
-
-  return Object.freeze({
-    ownerUserId: catchRecord.ownerUserId,
-    callerUserId,
-    isStaff: true,
-    actor: buildCallerActor({
-      authenticationContext,
-      callerSnapshot,
-      vesselId: catchRecord.vessel?.id
+    trace(logDebug, 'resolveRecordAccess', SUCCESS, {
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      data: { isStaff: true }
     })
-  })
+
+    return access
+  } catch (error) {
+    if (isApplicationError(error)) {
+      trace(logWarn, 'resolveRecordAccess', 'DENIED', {
+        reference: catchRecordId,
+        data: { code: error.code }
+      })
+    } else {
+      trace(logError, 'resolveRecordAccess', 'FAILURE', {
+        reference: catchRecordId,
+        error
+      })
+    }
+    throw error
+  }
 }

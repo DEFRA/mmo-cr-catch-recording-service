@@ -52,7 +52,7 @@ describe('#createSecurityTelemetry', () => {
         correlationId: 'trace-1',
         durationMs: 12
       },
-      'authorization.decision'
+      '[AUTHORIZATION][CAPABILITY][authorize][DENIED][{"reason":"NO_ASSIGNED_ROLES","durationMs":12}]'
     )
   })
 
@@ -225,7 +225,7 @@ describe('#createSecurityTelemetry', () => {
     await new Promise((resolve) => setImmediate(resolve))
   })
 
-  test('Should work without a logger or a metrics instance, and default the message to the event', () => {
+  test('Should work without a logger or a metrics instance, and default the message to EVENT', () => {
     expect(() =>
       createSecurityTelemetry().debug({ event: 'oidc.refresh' }, 'm')
     ).not.toThrow()
@@ -234,7 +234,7 @@ describe('#createSecurityTelemetry', () => {
     telemetry.error({ event: 'oidc.refresh' })
     expect(logger.error).toHaveBeenCalledWith(
       { event: 'oidc.refresh' },
-      'oidc.refresh'
+      '[AUTHENTICATION][SIGNING-KEYS][refreshSigningKeys][EVENT]'
     )
   })
 })
@@ -266,5 +266,121 @@ describe('#tokenFailureCategory', () => {
     expect(tokenFailureCategory('SOMETHING_NEW')).toBe(
       'identity-claim-or-unexpected'
     )
+  })
+})
+
+describe('#createSecurityTelemetry traceable log messages', () => {
+  test.each([
+    [
+      'auth.token-validation',
+      { outcome: 'success', reason: 'authenticated', durationMs: 4.6 },
+      '[AUTHENTICATION][TOKEN][authenticate][SUCCESS][{"reason":"authenticated","durationMs":5}]'
+    ],
+    [
+      'oidc.refresh',
+      { outcome: 'failure', reason: 'JWKS_UNAVAILABLE' },
+      '[AUTHENTICATION][SIGNING-KEYS][refreshSigningKeys][FAILURE][{"reason":"JWKS_UNAVAILABLE"}]'
+    ],
+    [
+      'oidc.lookup',
+      { outcome: 'success', source: 'cache' },
+      '[AUTHENTICATION][SIGNING-KEY][getSigningKey][SUCCESS][{"source":"cache"}]'
+    ],
+    [
+      'user-profile.request',
+      { operation: 'roles', outcome: 'success' },
+      '[AUTHORIZATION][USER-PROFILE][request][SUCCESS][{"operation":"roles"}]'
+    ],
+    [
+      'user-profile.retry',
+      { operation: 'roles', attempt: 2 },
+      '[AUTHORIZATION][USER-PROFILE][attemptWithRetries][RETRY][{"operation":"roles","attempt":2}]'
+    ],
+    [
+      'user-role-cache.hit',
+      { correlationId: 'c-1' },
+      '[AUTHORIZATION][USER-ROLE-CACHE][getUserRoles][HIT]'
+    ],
+    [
+      'role-definitions-cache.refresh-failed',
+      { reason: 'TIMEOUT' },
+      '[AUTHORIZATION][ROLE-DEFINITIONS-CACHE][getRoleDefinitions][REFRESH-FAILED][{"reason":"TIMEOUT"}]'
+    ],
+    [
+      'authorization.decision',
+      { outcome: 'allowed', capability: 'catch-record.read' },
+      '[AUTHORIZATION][CAPABILITY][authorize][ALLOWED][{"capability":"catch-record.read"}]'
+    ],
+    [
+      'authorization.missing-mapping',
+      { reason: 'missing-capability-mapping' },
+      '[AUTHORIZATION][ROUTE][capabilityEnforcement][EVENT][{"reason":"missing-capability-mapping"}]'
+    ],
+    [
+      'access-response',
+      { outcome: 'denied', statusCode: 403, reference: 'rec-1' },
+      '[AUTHORIZATION][rec-1][ACCESS-RESPONSE][onPreResponse][DENIED][{"statusCode":403}]'
+    ],
+    ['something.unknown', {}, '[SECURITY][EVENT][emit][EVENT]']
+  ])('Should format %s as a bracketed message', (event, fields, expected) => {
+    const { telemetry, logger } = setup()
+
+    telemetry.info({ event, ...fields }, 'ignored caller text')
+
+    expect(logger.info).toHaveBeenCalledWith(expect.any(Object), expected)
+  })
+
+  test('Should never log identifiers, tokens or caller text and strip unsafe references', () => {
+    const { telemetry, logger } = setup()
+    const sensitive = {
+      token: 'eyJhbGciOi.secret.sig',
+      userId: 'user-1',
+      oid: 'oid-1',
+      email: 'a@b.invalid',
+      roles: ['VRO5--Owner'],
+      url: 'https://user-profile.internal/x',
+      error: new Error('boom'),
+      kid: 'kid-1'
+    }
+
+    for (const level of ['debug', 'info', 'warn', 'error']) {
+      telemetry[level](
+        { event: 'authorization.decision', outcome: 'denied', ...sensitive },
+        'Bearer eyJhbGciOi.secret.sig'
+      )
+    }
+    telemetry.info({ event: 'access-response', reference: 'a[b]\nc' }, 'm')
+    telemetry.info({ event: 'access-response', reference: 'rec-9' }, 'm')
+
+    const logged = JSON.stringify(
+      Object.values(logger).flatMap((fn) => fn.mock.calls)
+    )
+    expect(logged).not.toMatch(
+      /eyJ|Bearer|user-1|oid-1|a@b|VRO5|user-profile\.internal|boom|kid-1|a\[b|a\\n/
+    )
+    expect(logged).toContain('[rec-9]')
+  })
+
+  test('Should never use reference or callerKind as a metric dimension', () => {
+    const { telemetry, metrics } = setup()
+
+    telemetry.info({
+      event: 'access-response',
+      statusCode: 403,
+      category: 'AUTHORISATION_FAILURE',
+      reference: 'rec-1',
+      callerKind: 'staff'
+    })
+    telemetry.info({
+      event: 'authorization.decision',
+      outcome: 'denied',
+      reference: 'rec-1',
+      callerKind: 'staff'
+    })
+
+    for (const [, , dimensions] of metrics.counter.mock.calls) {
+      expect(Object.keys(dimensions)).not.toContain('reference')
+      expect(Object.keys(dimensions)).not.toContain('callerKind')
+    }
   })
 })

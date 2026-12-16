@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 import { normaliseCatchRecord } from '#/catch-recording/normalization/catch-record.js'
 import { validateTrip } from '#/catch-recording/validation/sections/trip.js'
 import { validatePairFishing } from '#/catch-recording/validation/sections/pair-fishing.js'
@@ -25,6 +26,16 @@ import { reconcileGears } from './gears/reconcile-gears.js'
 import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { resolveRecordAccess } from './record-access.js'
+
+function trace(log, fn, message, fields) {
+  log({
+    journey: 'DRAFT-REPLACE',
+    entity: 'CATCH-RECORD',
+    fn,
+    message,
+    ...fields
+  })
+}
 
 /**
  * Step 30: the `CatchSubmission`-equivalent complete mobile-replacement use case (`PUT
@@ -284,64 +295,77 @@ export async function replaceCatchRecord({
   correlationId,
   callerSnapshot
 }) {
-  const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
-    db,
-    authenticationContext,
-    catchRecordId,
-    callerSnapshot
-  })
+  try {
+    const { ownerUserId, callerUserId, actor } = await resolveRecordAccess({
+      db,
+      authenticationContext,
+      catchRecordId,
+      callerSnapshot
+    })
 
-  const existing = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
+    const existing = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
 
-  if (!existing) {
-    throw catchRecordNotFoundError()
-  }
-
-  // Fast-fail before any reference-data call: a non-DRAFT record can never be replaced (Step 37's
-  // edit-start, Phase 8, is the only approved way back to DRAFT). `applyCompleteReplacement`'s atomic
-  // predicate re-checks this at write time regardless - this is a performance short-circuit only, never
-  // the sole lifecycle control.
-  if (existing.status !== PERSISTED_STATUSES.DRAFT) {
-    throw ineligibleReplacementError()
-  }
-
-  const normalisedCatchRecord = normaliseCatchRecord(payload)
-
-  validateReplacementSections(normalisedCatchRecord)
-
-  const resolvedSections = await resolveReplacementSections({
-    normalisedCatchRecord,
-    existing,
-    referenceDataClient,
-    authenticationContext,
-    businessTimezone,
-    correlationId
-  })
-
-  const now = trustedNowIso()
-
-  const updated = await applyCompleteReplacement(db, {
-    id: catchRecordId,
-    ownerUserId,
-    expectedVersion,
-    changes: {
-      ...resolvedSections,
-      updatedAt: now,
-      updatedBy: ownerUserId
+    if (!existing) {
+      throw catchRecordNotFoundError()
     }
-  })
 
-  await appendCatchHistoryEvent(db, {
-    catchRecordId,
-    ownerUserId,
-    eventType: CATCH_HISTORY_EVENT_TYPES.COMPLETE_REPLACEMENT_SAVED,
-    timestamp: now,
-    actorUserId: callerUserId,
-    ...(actor ? { actor } : {})
-  })
+    // Fast-fail before any reference-data call: a non-DRAFT record can never be replaced (Step 37's
+    // edit-start, Phase 8, is the only approved way back to DRAFT). `applyCompleteReplacement`'s atomic
+    // predicate re-checks this at write time regardless - this is a performance short-circuit only, never
+    // the sole lifecycle control.
+    if (existing.status !== PERSISTED_STATUSES.DRAFT) {
+      throw ineligibleReplacementError()
+    }
 
-  return buildStandardSaveResponse(updated, null)
+    const normalisedCatchRecord = normaliseCatchRecord(payload)
+
+    validateReplacementSections(normalisedCatchRecord)
+
+    const resolvedSections = await resolveReplacementSections({
+      normalisedCatchRecord,
+      existing,
+      referenceDataClient,
+      authenticationContext,
+      businessTimezone,
+      correlationId
+    })
+
+    const now = trustedNowIso()
+
+    const updated = await applyCompleteReplacement(db, {
+      id: catchRecordId,
+      ownerUserId,
+      expectedVersion,
+      changes: {
+        ...resolvedSections,
+        updatedAt: now,
+        updatedBy: ownerUserId
+      }
+    })
+
+    await appendCatchHistoryEvent(db, {
+      catchRecordId,
+      ownerUserId,
+      eventType: CATCH_HISTORY_EVENT_TYPES.COMPLETE_REPLACEMENT_SAVED,
+      timestamp: now,
+      actorUserId: callerUserId,
+      ...(actor ? { actor } : {})
+    })
+
+    trace(logInfo, 'replaceCatchRecord', 'SUCCESS', {
+      reference: existing.catchRecordReference ?? catchRecordId,
+      data: { id: catchRecordId, version: updated?.version }
+    })
+
+    return buildStandardSaveResponse(updated, null)
+  } catch (error) {
+    trace(logError, 'replaceCatchRecord', 'FAILURE', {
+      reference: catchRecordId,
+      error
+    })
+    throw error
+  }
 }

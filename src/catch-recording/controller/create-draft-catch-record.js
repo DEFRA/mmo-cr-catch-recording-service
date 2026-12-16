@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 import {
   CANONICAL_SCHEMA_VERSION,
   NEW_DRAFT_DEFAULTS
@@ -36,6 +37,14 @@ import {
 import { IDEMPOTENCY_OPERATION_SCOPES } from '#/catch-recording/persistence/idempotency-operation-scope.js'
 import { computeRequestFingerprint } from '#/catch-recording/persistence/idempotency-fingerprint.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+
+const LOG_JOURNEY = 'DRAFT-CREATION'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * Step 18: first persistent draft Catch Record creation (`POST /v1/catch-records`).
@@ -296,7 +305,7 @@ async function claimDraftCreation({
   requestedChannel
 }) {
   if (!idempotencyKey) {
-    return { idempotency: undefined, replayResponse: undefined }
+    return {}
   }
 
   const idempotency = await startIdempotencyClaim({
@@ -322,7 +331,86 @@ async function claimDraftCreation({
     }
   }
 
-  return { idempotency, replayResponse: undefined }
+  return { idempotency }
+}
+
+function validateDraftRequest({
+  vesselId,
+  requestedChannel,
+  clientId,
+  channelClientMap,
+  suppliedCatchRecordReference
+}) {
+  requireVesselId(vesselId)
+
+  const resolvedChannel = resolveRecordChannel({
+    requestedChannel,
+    clientId,
+    channelClientMap
+  })
+  if (!resolvedChannel.ok) {
+    throw channelNotPermittedError()
+  }
+
+  if (suppliedCatchRecordReference) {
+    validateSuppliedCatchRecordReferenceFormat(suppliedCatchRecordReference)
+  }
+
+  return resolvedChannel.channel
+}
+
+function completeDraftClaim(
+  db,
+  { ownerUserId, idempotencyKey, idempotency, id, catchRecordReference }
+) {
+  return completeIdempotencyClaim(db, {
+    ownerUserId,
+    operationScope: IDEMPOTENCY_OPERATION_SCOPES.DRAFT_CREATION,
+    idempotencyKey,
+    fingerprint: idempotency.fingerprint,
+    result: { id, catchRecordReference },
+    allowedResultFields: DRAFT_CREATION_ALLOWED_RESULT_FIELDS
+  })
+}
+
+async function createNewDraft({
+  db,
+  referenceDataClient,
+  authenticationContext,
+  callerSnapshot,
+  correlationId,
+  ownerUserId,
+  vesselId,
+  channel,
+  suppliedCatchRecordReference,
+  businessTimezone
+}) {
+  const vessel = await resolveAuthorisedVessel({
+    vesselId,
+    referenceDataClient,
+    authenticationContext,
+    correlationId
+  })
+
+  const catchRecordReference = await resolveCatchRecordReference({
+    db,
+    catchRecordReference: suppliedCatchRecordReference,
+    vessel,
+    businessTimezone
+  })
+
+  const { created, id } = await persistNewDraft({
+    db,
+    catchRecordReference,
+    ownerUserId,
+    vessel,
+    vesselId,
+    channel,
+    authenticationContext,
+    callerSnapshot
+  })
+
+  return { created, id, catchRecordReference }
 }
 
 /**
@@ -356,70 +444,69 @@ export async function createDraftCatchRecord({
   businessTimezone,
   correlationId
 }) {
-  requireVesselId(vesselId)
-
-  const resolvedChannel = resolveRecordChannel({
-    requestedChannel,
-    clientId: callerSnapshot.clientId ?? authenticationContext?.clientId,
-    channelClientMap
-  })
-  if (!resolvedChannel.ok) {
-    throw channelNotPermittedError()
-  }
-
-  if (suppliedCatchRecordReference) {
-    validateSuppliedCatchRecordReferenceFormat(suppliedCatchRecordReference)
-  }
-
-  const ownerUserId = authenticationContext?.userId
-
-  const { idempotency, replayResponse } = await claimDraftCreation({
-    db,
-    ownerUserId,
-    idempotencyKey,
-    vesselId,
-    catchRecordReference: suppliedCatchRecordReference,
-    requestedChannel
-  })
-  if (replayResponse) {
-    return replayResponse
-  }
-
-  const vessel = await resolveAuthorisedVessel({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
-
-  const catchRecordReference = await resolveCatchRecordReference({
-    db,
-    catchRecordReference: suppliedCatchRecordReference,
-    vessel,
-    businessTimezone
-  })
-
-  const { created, id } = await persistNewDraft({
-    db,
-    catchRecordReference,
-    ownerUserId,
-    vessel,
-    vesselId,
-    channel: resolvedChannel.channel,
-    authenticationContext,
-    callerSnapshot
-  })
-
-  if (idempotencyKey) {
-    await completeIdempotencyClaim(db, {
-      ownerUserId,
-      operationScope: IDEMPOTENCY_OPERATION_SCOPES.DRAFT_CREATION,
-      idempotencyKey,
-      fingerprint: idempotency.fingerprint,
-      result: { id, catchRecordReference },
-      allowedResultFields: DRAFT_CREATION_ALLOWED_RESULT_FIELDS
+  try {
+    const channel = validateDraftRequest({
+      vesselId,
+      requestedChannel,
+      clientId: callerSnapshot.clientId ?? authenticationContext?.clientId,
+      channelClientMap,
+      suppliedCatchRecordReference
     })
-  }
 
-  return buildStandardSaveResponse(created)
+    const ownerUserId = authenticationContext?.userId
+
+    const { idempotency, replayResponse } = await claimDraftCreation({
+      db,
+      ownerUserId,
+      idempotencyKey,
+      vesselId,
+      catchRecordReference: suppliedCatchRecordReference,
+      requestedChannel
+    })
+    if (replayResponse) {
+      trace(logInfo, 'createDraftCatchRecord', SUCCESS, {
+        reference: replayResponse.catchRecordReference,
+        data: { id: replayResponse.id, replay: true }
+      })
+      return replayResponse
+    }
+
+    const { created, id, catchRecordReference } = await createNewDraft({
+      db,
+      referenceDataClient,
+      authenticationContext,
+      callerSnapshot,
+      correlationId,
+      ownerUserId,
+      vesselId,
+      channel,
+      suppliedCatchRecordReference,
+      businessTimezone
+    })
+
+    if (idempotencyKey) {
+      await completeDraftClaim(db, {
+        ownerUserId,
+        idempotencyKey,
+        idempotency,
+        id,
+        catchRecordReference
+      })
+    }
+
+    const response = buildStandardSaveResponse(created)
+
+    trace(logInfo, 'createDraftCatchRecord', SUCCESS, {
+      reference: catchRecordReference,
+      data: { id, version: response.version }
+    })
+
+    return response
+  } catch (error) {
+    trace(logError, 'createDraftCatchRecord', 'FAILURE', {
+      reference: suppliedCatchRecordReference,
+      error
+    })
+    throw error
+  }
 }

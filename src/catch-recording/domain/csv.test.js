@@ -1,4 +1,4 @@
-import { encodeCsvField, neutraliseCell, toCsvLine } from './csv.js'
+import { encodeCsvField, neutraliseCell, toCsvLine, toText } from './csv.js'
 
 describe('#csv', () => {
   test.each([
@@ -33,5 +33,16 @@ describe('#csv', () => {
 
   test('Should end each record with CRLF', () => {
     expect(toCsvLine(['a', null, 'b,c', 1])).toBe('a,,"b,c",1\r\n')
+  })
+
+  test.each([
+    ['text', 'text'],
+    [true, 'true'],
+    [10n, '10'],
+    [Symbol('s'), 'Symbol(s)'],
+    [{ a: 1 }, '{"a":1}'],
+    [() => 1, '']
+  ])('Should convert %s to text explicitly', (value, expected) => {
+    expect(toText(value)).toBe(expected)
   })
 })

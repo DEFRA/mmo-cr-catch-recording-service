@@ -24,6 +24,7 @@ export function getCatchNotesCollection(db) {
 export async function ensureCatchNoteIndexes(db) {
   await getCatchNotesCollection(db).createIndex(
     { catchRecordId: 1, sequence: -1 },
-    { unique: true }
+    { unique: true },
+    {}
   )
 }

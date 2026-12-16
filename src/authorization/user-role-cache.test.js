@@ -32,7 +32,7 @@ function createHarness({ maximumEntries = 10, responder } = {}) {
       responder ?? (async (user) => rolesFor(user.userId, ['Owner']))
     )
   }
-  const logger = { debug: vi.fn(), warn: vi.fn() }
+  const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const cache = createUserRoleCache({
     userProfileClient,
     ttlSeconds: TTL_SECONDS,
@@ -220,7 +220,11 @@ describe('#createUserRoleCache', () => {
       await expect(cache.getUserRoles(user)).resolves.toMatchObject({
         ok: true
       })
-      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('boom')
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('boom')
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'user-role-cache.unexpected-error' }),
+        expect.any(String)
+      )
     })
 
     test.each([[null], [undefined], [{ userId: 'user-a' }], ['user-a']])(

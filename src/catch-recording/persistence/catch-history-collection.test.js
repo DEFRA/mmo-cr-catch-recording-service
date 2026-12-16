@@ -40,7 +40,8 @@ describe('#catch-history-collection', () => {
           {
             unique: true,
             partialFilterExpression: { sequence: { $exists: true } }
-          }
+          },
+          {}
         ],
         [{ catchRecordId: 1, timestamp: 1, _id: 1 }]
       ])

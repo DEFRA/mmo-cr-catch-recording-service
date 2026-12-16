@@ -31,7 +31,8 @@ describe('#catch-record-collection', () => {
     expect(createIndex).toHaveBeenNthCalledWith(
       1,
       { catchRecordReference: 1 },
-      { unique: true }
+      { unique: true },
+      {}
     )
     expect(createIndex).toHaveBeenNthCalledWith(2, {
       ownerUserId: 1,

@@ -7,6 +7,8 @@ import {
   HeadObjectCommand
 } from '@aws-sdk/client-s3'
 
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
 import {
   artifactWriteFailedError,
   artifactVerificationFailedError,
@@ -14,6 +16,11 @@ import {
   artifactNotFoundError,
   artifactRetrievalFailedError
 } from './artifact-errors.js'
+
+const LOG_JOURNEY = 'ARTIFACT'
+const LOG_ENTITY = 'SUBMISSION-ARTIFACT'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
 
 /**
  * The one approved S3-compatible storage adapter. The only file in this module that imports the AWS
@@ -182,10 +189,62 @@ async function retrieveArtifactFromS3({ client, bucketName, key }) {
  */
 export function buildS3CatchArtifactStore({ client, bucketName }) {
   return Object.freeze({
-    commitArtifact: ({ key, body, contentType }) =>
-      commitArtifactToS3({ client, bucketName, key, body, contentType }),
-    retrieveArtifact: (key) =>
-      retrieveArtifactFromS3({ client, bucketName, key })
+    commitArtifact: async ({ key, body, contentType }) => {
+      try {
+        const result = await commitArtifactToS3({
+          client,
+          bucketName,
+          key,
+          body,
+          contentType
+        })
+        logDebug({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'commitArtifact',
+          message: SUCCESS,
+          data: {
+            key,
+            contentLength: result.contentLength,
+            reused: result.reused
+          }
+        })
+        return result
+      } catch (error) {
+        logError({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'commitArtifact',
+          message: FAILURE,
+          data: { key },
+          error
+        })
+        throw error
+      }
+    },
+    retrieveArtifact: async (key) => {
+      try {
+        const result = await retrieveArtifactFromS3({ client, bucketName, key })
+        logDebug({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'retrieveArtifact',
+          message: SUCCESS,
+          data: { key, contentLength: result.contentLength }
+        })
+        return result
+      } catch (error) {
+        logError({
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
+          fn: 'retrieveArtifact',
+          message: FAILURE,
+          data: { key },
+          error
+        })
+        throw error
+      }
+    }
   })
 }
 

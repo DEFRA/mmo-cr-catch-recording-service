@@ -52,7 +52,7 @@ function createHarness({ responses = [definitionsFor('1')], responder } = {}) {
         })
     )
   }
-  const logger = { debug: vi.fn(), warn: vi.fn() }
+  const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const cache = createRoleDefinitionsCache({
     userProfileClient,
     serviceId: SERVICE_ID,

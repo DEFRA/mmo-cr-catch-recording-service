@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   ARTIFACT_TYPES,
   retrieveCommittedArtifact
@@ -14,6 +15,10 @@ import {
   assertValidDates
 } from './admin-search-guards.js'
 import { toAdminDetail, toAdminPage } from './admin-catch-record-view.js'
+
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
 
 /**
  * The staff catch-record search and detail use cases (Admin UI Support F-3). Framework-neutral.
@@ -53,17 +58,38 @@ export function validateAdminSearchFilters(filters) {
  * @throws {ApplicationError} `INVALID_DATE`, `SEARCH_TERM_TOO_SHORT`
  */
 export async function searchAdminCatchRecords({ db, query }) {
-  const { page, pageSize, sort, ...filters } = query
-  const criteria = validateAdminSearchFilters(filters)
+  try {
+    const { page, pageSize, sort, ...filters } = query
+    const criteria = validateAdminSearchFilters(filters)
 
-  const result = await searchSubmittedCatchRecords(db, {
-    criteria,
-    sort,
-    page,
-    pageSize
-  })
+    const result = await searchSubmittedCatchRecords(db, {
+      criteria,
+      sort,
+      page,
+      pageSize
+    })
 
-  return toAdminPage(result, { page, pageSize })
+    const response = toAdminPage(result, { page, pageSize })
+
+    logDebug({
+      journey: 'ADMIN-SEARCH',
+      entity: LOG_ENTITY,
+      fn: 'searchAdminCatchRecords',
+      message: SUCCESS,
+      data: { page, pageSize, totalItems: response.totalItems }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-SEARCH',
+      entity: LOG_ENTITY,
+      fn: 'searchAdminCatchRecords',
+      message: FAILURE,
+      error
+    })
+    throw error
+  }
 }
 
 async function readSubmissionSnapshot(
@@ -108,26 +134,49 @@ export async function getAdminCatchRecord({
   reference,
   submission
 }) {
-  const catchRecord = await findSubmittedCatchRecordByReference(db, {
-    reference
-  })
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
+  try {
+    const catchRecord = await findSubmittedCatchRecordByReference(db, {
+      reference
+    })
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    const submissionNumber = submission ?? catchRecord.numberOfSubmissions
+    if (
+      !Number.isInteger(submissionNumber) ||
+      submissionNumber < 1 ||
+      submissionNumber > catchRecord.numberOfSubmissions
+    ) {
+      throw catchRecordNotFoundError()
+    }
+
+    const snapshot = await readSubmissionSnapshot(catchArtifactStore, {
+      catchRecord,
+      submissionNumber
+    })
+
+    const detail = toAdminDetail({ catchRecord, snapshot, submissionNumber })
+
+    logDebug({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'getAdminCatchRecord',
+      message: SUCCESS,
+      data: { submissionNumber }
+    })
+
+    return detail
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'getAdminCatchRecord',
+      message: FAILURE,
+      error
+    })
+    throw error
   }
-
-  const submissionNumber = submission ?? catchRecord.numberOfSubmissions
-  if (
-    !Number.isInteger(submissionNumber) ||
-    submissionNumber < 1 ||
-    submissionNumber > catchRecord.numberOfSubmissions
-  ) {
-    throw catchRecordNotFoundError()
-  }
-
-  const snapshot = await readSubmissionSnapshot(catchArtifactStore, {
-    catchRecord,
-    submissionNumber
-  })
-
-  return toAdminDetail({ catchRecord, snapshot, submissionNumber })
 }

@@ -1,4 +1,5 @@
 import { getCatchRecordCollection } from './catch-record-collection.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { toCanonicalRecord } from './catch-record-mapper.js'
 import {
   assertNonNegativeInteger,
@@ -15,6 +16,11 @@ import {
   buildAdminSearchFilter,
   buildAdminSort
 } from './catch-admin-query.js'
+
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
 
 /**
  * `CatchAdminPersistence`: the read-only, staff-scoped access to Catch Records (Admin UI Support F-3).
@@ -105,8 +111,24 @@ export async function searchSubmittedCatchRecords(
       collection.countDocuments(filter, options)
     ])
 
-    return { rows: documents.map(toListRow), totalItems }
+    const rows = documents.map(toListRow)
+    logDebug({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'searchSubmittedCatchRecords',
+      message: SUCCESS,
+      data: { page, pageSize, count: rows.length, totalItems }
+    })
+    return { rows, totalItems }
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'searchSubmittedCatchRecords',
+      message: FAILURE,
+      data: { page, pageSize },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -138,8 +160,23 @@ export async function hasMoreSubmittedCatchRecordsThan(
       .limit(1)
       .toArray()
 
+    logDebug({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'hasMoreSubmittedCatchRecordsThan',
+      message: SUCCESS,
+      data: { limit, hasMore: probe.length > 0 }
+    })
     return probe.length > 0
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'hasMoreSubmittedCatchRecordsThan',
+      message: FAILURE,
+      data: { limit },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -171,11 +208,28 @@ export async function* streamSubmittedCatchRecords(
     .limit(limit)
     .batchSize(EXPORT_BATCH_SIZE)
 
+  let streamed = 0
   try {
     for await (const document of cursor) {
+      streamed += 1
       yield toListRow(document)
     }
+    logDebug({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'streamSubmittedCatchRecords',
+      message: SUCCESS,
+      data: { limit, count: streamed }
+    })
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'streamSubmittedCatchRecords',
+      message: FAILURE,
+      data: { limit, count: streamed },
+      error
+    })
     throw unexpectedPersistenceError(error)
   } finally {
     await cursor.close()
@@ -200,16 +254,49 @@ export async function findSubmittedCatchRecordByReference(db, { reference }) {
       { readPreference: ADMIN_READ_PREFERENCE }
     )
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'findSubmittedCatchRecordByReference',
+      message: FAILURE,
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (!document) {
+    logDebug({
+      journey: LOG_JOURNEY,
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'findSubmittedCatchRecordByReference',
+      message: SUCCESS,
+      data: { found: false }
+    })
     return null
   }
 
   try {
-    return toCanonicalRecord(document)
+    const record = toCanonicalRecord(document)
+    logDebug({
+      journey: LOG_JOURNEY,
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'findSubmittedCatchRecordByReference',
+      message: SUCCESS,
+      data: { found: true, version: record.version }
+    })
+    return record
   } catch (cause) {
+    logError({
+      journey: LOG_JOURNEY,
+      reference,
+      entity: LOG_ENTITY,
+      fn: 'findSubmittedCatchRecordByReference',
+      message: FAILURE,
+      error: cause
+    })
     throw malformedDocumentError(cause)
   }
 }

@@ -120,7 +120,7 @@ class SigningKeyProvider {
     this.#lastFailureReason = reason
     safeLog(
       this.#logger,
-      WARN,
+      reason === SigningKeyFailure.INTERNAL_ERROR ? 'error' : WARN,
       {
         event: REFRESH_EVENT,
         outcome: 'failure',

@@ -188,8 +188,8 @@ describe('#audit outbox (MongoDB integration)', () => {
         await db.collection(CATCH_HISTORY_COLLECTION).countDocuments()
       ).toBe(1)
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ event: 'audit-outbox-enqueue-failed' }),
-        'audit-outbox-enqueue-failed'
+        expect.anything(),
+        expect.stringContaining('ENQUEUE-FAILED')
       )
     })
 
@@ -387,8 +387,8 @@ describe('#audit outbox (MongoDB integration)', () => {
 
       expect(result.alert).toBe(true)
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ alert: true, pendingCount: 1 }),
-        'audit-outbox-oldest-pending-over-threshold'
+        expect.anything(),
+        expect.stringContaining('OLDEST-PENDING-OVER-THRESHOLD')
       )
       expect(metrics.counter).toHaveBeenCalledWith('AuditDeliveryFailures', 1)
       const stats = await readAuditOutboxStats(db, new Date())

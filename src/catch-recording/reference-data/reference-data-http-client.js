@@ -2,6 +2,9 @@ import {
   dependencyUnavailableError,
   upstreamTimeoutError
 } from './reference-data-errors.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
+const LOG_REFERENCE_DATA = 'REFERENCE-DATA'
 
 const HTTP_STATUS_BAD_GATEWAY = 502
 const HTTP_STATUS_SERVICE_UNAVAILABLE = 503
@@ -64,8 +67,24 @@ async function getWithRetry(options, { path, correlationId }, attempt = 0) {
   const { retryCount, retryDelayMs } = options
 
   try {
-    return await attemptGet(options, { path, correlationId })
+    const result = await attemptGet(options, { path, correlationId })
+    logDebug({
+      journey: LOG_REFERENCE_DATA,
+      entity: LOG_REFERENCE_DATA,
+      fn: 'getWithRetry',
+      message: 'SUCCESS',
+      data: { statusCode: result.status, attempt }
+    })
+    return result
   } catch (cause) {
+    logError({
+      journey: LOG_REFERENCE_DATA,
+      entity: LOG_REFERENCE_DATA,
+      fn: 'getWithRetry',
+      message: 'FAILURE',
+      data: { attempt, retryable: cause?.retryableStatus === true },
+      error: cause
+    })
     // Only the explicitly approved 502/503/504 transient statuses are ever retried. A timeout (this
     // attempt's own AbortController firing) and any other network-level failure (DNS, connection
     // refused, etc.) are reported immediately and distinctly - retry behaviour beyond the approved

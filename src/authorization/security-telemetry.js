@@ -1,4 +1,5 @@
 import { AccessTokenFailure } from '#/authentication/entra/access-token-validator.js'
+import { formatLogMessage } from '#/common/helpers/logging/trace-log.js'
 
 const SAFE_TEXT = /^[A-Za-z0-9._:-]{1,128}$/
 
@@ -30,8 +31,20 @@ const LOG_FIELDS = Object.freeze([
   'rejectedRoleCount',
   'keyCount',
   'durationMs',
-  'correlationId'
+  'correlationId',
+  'reference',
+  'callerKind'
 ])
+
+// Never part of the DATA token: either already carried elsewhere in the message or not diagnostic.
+const NON_DATA_FIELDS = new Set([
+  'event',
+  'outcome',
+  'correlationId',
+  'reference'
+])
+
+const FALLBACK_LOG = Object.freeze(['SECURITY', 'EVENT', 'emit'])
 
 const CACHE_RESULTS = Object.freeze([
   'hit',
@@ -55,50 +68,66 @@ const CACHE_RESULTS = Object.freeze([
 /** Event name -> counter, optional latency metric (milliseconds) and the bounded metric dimensions. */
 const EVENTS = Object.freeze({
   'auth.token-validation': {
+    log: ['AUTHENTICATION', 'TOKEN', 'authenticate'],
     counter: 'authTokenValidations',
     millis: 'authTokenValidationMs',
     dimensions: ['outcome', 'reason']
   },
   'oidc.refresh': {
+    log: ['AUTHENTICATION', 'SIGNING-KEYS', 'refreshSigningKeys'],
     counter: 'authSigningKeyRefreshes',
     millis: 'authSigningKeyRefreshMs',
     dimensions: ['outcome', 'reason']
   },
   'oidc.lookup': {
+    log: ['AUTHENTICATION', 'SIGNING-KEY', 'getSigningKey'],
     counter: 'authSigningKeyLookups',
     dimensions: ['outcome', 'reason']
   },
   'auth.staff-roles': {
+    log: ['AUTHENTICATION', 'STAFF-ROLES', 'readStaffRoles'],
     counter: 'authStaffRoleExtractions',
     dimensions: ['outcome']
   },
   'user-profile.request': {
+    log: ['AUTHORIZATION', 'USER-PROFILE', 'request'],
     counter: 'authUserProfileRequests',
     millis: 'authUserProfileRequestMs',
     dimensions: ['operation', 'outcome']
   },
   'user-profile.retry': {
+    log: ['AUTHORIZATION', 'USER-PROFILE', 'attemptWithRetries'],
+    message: 'RETRY',
     counter: 'authUserProfileRetries',
     dimensions: ['operation']
   },
   'authorization.decision': {
+    log: ['AUTHORIZATION', 'CAPABILITY', 'authorize'],
     counter: 'authDecisions',
     millis: 'authDecisionMs',
     dimensions: ['outcome', 'reason']
   },
   'authorization.missing-mapping': {
+    log: ['AUTHORIZATION', 'ROUTE', 'capabilityEnforcement'],
     counter: 'authMissingMappings',
     dimensions: []
   },
   'access-response': {
+    log: ['AUTHORIZATION', 'ACCESS-RESPONSE', 'onPreResponse'],
     counter: 'authHttpOutcomes',
     dimensions: ['statusCode', 'category']
   }
 })
 
 const CACHE_EVENT_PREFIXES = Object.freeze({
-  'user-role-cache.': 'authUserRoleCacheEvents',
-  'role-definitions-cache.': 'authRoleDefinitionsCacheEvents'
+  'user-role-cache.': {
+    counter: 'authUserRoleCacheEvents',
+    log: ['AUTHORIZATION', 'USER-ROLE-CACHE', 'getUserRoles']
+  },
+  'role-definitions-cache.': {
+    counter: 'authRoleDefinitionsCacheEvents',
+    log: ['AUTHORIZATION', 'ROLE-DEFINITIONS-CACHE', 'getRoleDefinitions']
+  }
 })
 
 /**
@@ -154,8 +183,11 @@ function metricsFor(safe) {
   )
   if (prefix) {
     const result = safe.event.slice(prefix.length)
-    return CACHE_EVENT_PREFIXES[prefix] && CACHE_RESULTS.includes(result)
-      ? { counter: CACHE_EVENT_PREFIXES[prefix], dimensions: { result } }
+    return CACHE_RESULTS.includes(result)
+      ? {
+          counter: CACHE_EVENT_PREFIXES[prefix].counter,
+          dimensions: { result }
+        }
       : null
   }
 
@@ -174,6 +206,49 @@ function metricsFor(safe) {
 }
 
 /**
+ * Builds the `[JOURNEY][REFERENCE][ENTITY][FN][MESSAGE][DATA]` message from already-sanitised fields only.
+ * Any caller-supplied free text is ignored, so a message can never carry a token, identifier or error text.
+ *
+ * @param {Record<string, string | number | boolean>} safe
+ * @returns {string}
+ */
+function buildMessage(safe) {
+  const prefix = Object.keys(CACHE_EVENT_PREFIXES).find((candidate) =>
+    safe.event?.startsWith(candidate)
+  )
+  const definition = EVENTS[safe.event]
+  const [journey, entity, fn] =
+    CACHE_EVENT_PREFIXES[prefix]?.log ?? definition?.log ?? FALLBACK_LOG
+
+  let message
+  if (definition?.message) {
+    message = definition.message
+  } else if (prefix) {
+    message = safe.event.slice(prefix.length).toUpperCase()
+  } else if (typeof safe.outcome === 'string') {
+    message = safe.outcome.toUpperCase()
+  } else {
+    message = 'EVENT'
+  }
+
+  const data = {}
+  for (const [name, value] of Object.entries(safe)) {
+    if (!NON_DATA_FIELDS.has(name)) {
+      data[name] = name === 'durationMs' ? Math.round(Number(value)) : value
+    }
+  }
+
+  return formatLogMessage({
+    journey,
+    reference: safe.reference,
+    entity,
+    fn,
+    message,
+    data: Object.keys(data).length > 0 ? data : undefined
+  })
+}
+
+/**
  * The single security-telemetry sink. It is a drop-in structured logger (`debug`/`info`/`warn`/`error`
  * taking `(fields, message)`) that
  *  - keeps only allow-listed, bounded, safe fields (no token, claim, identifier, role, URL or error),
@@ -186,13 +261,10 @@ function metricsFor(safe) {
  * @param {{ logger?: object, metrics?: { counter: Function, millis: Function } }} options
  */
 export function createSecurityTelemetry({ logger, metrics } = {}) {
-  function emit(level, fields, message) {
+  function emit(level, fields) {
     try {
       const safe = sanitise(fields)
-      logger?.[level]?.(
-        safe,
-        typeof message === 'string' ? message : safe.event
-      )
+      logger?.[level]?.(safe, buildMessage(safe))
 
       const definition = metricsFor(safe)
       if (definition && metrics) {
@@ -215,9 +287,9 @@ export function createSecurityTelemetry({ logger, metrics } = {}) {
   }
 
   return {
-    debug: (fields, message) => emit('debug', fields, message),
-    info: (fields, message) => emit('info', fields, message),
-    warn: (fields, message) => emit('warn', fields, message),
-    error: (fields, message) => emit('error', fields, message)
+    debug: (fields) => emit('debug', fields),
+    info: (fields) => emit('info', fields),
+    warn: (fields) => emit('warn', fields),
+    error: (fields) => emit('error', fields)
   }
 }

@@ -1,5 +1,10 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import {
+  logDebug,
+  logError,
+  logInfo
+} from '#/common/helpers/logging/trace-log.js'
+import {
   resolveGear,
   resolveSpecies,
   resolvePort
@@ -21,6 +26,15 @@ import {
   trustedNowIso,
   enforceVesselProfileAccess
 } from './vessel-profile-access.js'
+
+const LOG_JOURNEY = 'VESSEL-PROFILE'
+const LOG_ENTITY = 'FAVOURITES'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * Step 39: vessel-scoped favourite gears/species/ports (`GET`/`POST`/`DELETE
@@ -88,17 +102,29 @@ async function listFavourites({
   correlationId,
   field
 }) {
-  requireVesselId(vesselId)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
+  try {
+    requireVesselId(vesselId)
+    await enforceVesselProfileAccess({
+      vesselId,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
 
-  const profile = await findVesselProfile(db, vesselId)
+    const profile = await findVesselProfile(db, vesselId)
 
-  return Object.freeze({ vesselId: profile.vesselId, [field]: profile[field] })
+    trace(logDebug, 'listFavourites', SUCCESS, {
+      data: { field, count: profile[field]?.length }
+    })
+
+    return Object.freeze({
+      vesselId: profile.vesselId,
+      [field]: profile[field]
+    })
+  } catch (error) {
+    trace(logError, 'listFavourites', FAILURE, { data: { field }, error })
+    throw error
+  }
 }
 
 async function claimFavouriteAddition({
@@ -155,6 +181,25 @@ async function completeFavouriteAddition({
   })
 }
 
+async function assertValidReference({
+  resolveReference,
+  id,
+  resourceLabel,
+  client,
+  correlationId
+}) {
+  const { result } = await resolveReference({
+    id,
+    path: [resourceLabel],
+    client,
+    correlationId
+  })
+
+  if (!result.valid) {
+    throw invalidFavouriteSelectionError(resourceLabel, result)
+  }
+}
+
 async function addFavourite({
   db,
   referenceDataClient,
@@ -168,69 +213,73 @@ async function addFavourite({
   resourceLabel,
   idempotencyResourceSuffix
 }) {
-  requireVesselId(vesselId)
-  requireFavouriteId(id, resourceLabel)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
-
-  const ownerUserId = authenticationContext?.userId
-
-  let idempotency
-  let skipReferenceValidation = false
-
-  if (idempotencyKey) {
-    idempotency = await claimFavouriteAddition({
-      db,
-      ownerUserId,
+  try {
+    requireVesselId(vesselId)
+    requireFavouriteId(id, resourceLabel)
+    await enforceVesselProfileAccess({
       vesselId,
-      id,
-      idempotencyKey,
-      idempotencyResourceSuffix
-    })
-    skipReferenceValidation =
-      idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY
-  }
-
-  if (!skipReferenceValidation) {
-    const { result } = await resolveReference({
-      id,
-      path: [resourceLabel],
-      client: referenceDataClient,
+      referenceDataClient,
+      authenticationContext,
       correlationId
     })
 
-    if (!result.valid) {
-      throw invalidFavouriteSelectionError(resourceLabel, result)
+    const ownerUserId = authenticationContext?.userId
+
+    let idempotency
+    let skipReferenceValidation = false
+
+    if (idempotencyKey) {
+      idempotency = await claimFavouriteAddition({
+        db,
+        ownerUserId,
+        vesselId,
+        id,
+        idempotencyKey,
+        idempotencyResourceSuffix
+      })
+      skipReferenceValidation =
+        idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY
     }
-  }
 
-  const profile = await addFavouriteId(db, {
-    vesselId,
-    field,
-    id,
-    actorUserId: ownerUserId,
-    now: trustedNowIso()
-  })
+    if (!skipReferenceValidation) {
+      await assertValidReference({
+        resolveReference,
+        id,
+        resourceLabel,
+        client: referenceDataClient,
+        correlationId
+      })
+    }
 
-  if (
-    idempotencyKey &&
-    idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED
-  ) {
-    await completeFavouriteAddition({
-      db,
-      ownerUserId,
-      idempotencyKey,
-      resourceId: idempotency.resourceId,
-      fingerprint: idempotency.fingerprint,
-      id
+    const profile = await addFavouriteId(db, {
+      vesselId,
+      field,
+      id,
+      actorUserId: ownerUserId,
+      now: trustedNowIso()
     })
-  }
 
-  return Object.freeze({ vesselId: profile.vesselId, [field]: profile[field] })
+    if (idempotency?.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED) {
+      await completeFavouriteAddition({
+        db,
+        ownerUserId,
+        idempotencyKey,
+        resourceId: idempotency.resourceId,
+        fingerprint: idempotency.fingerprint,
+        id
+      })
+    }
+
+    trace(logInfo, 'addFavourite', SUCCESS, { data: { field, id } })
+
+    return Object.freeze({
+      vesselId: profile.vesselId,
+      [field]: profile[field]
+    })
+  } catch (error) {
+    trace(logError, 'addFavourite', FAILURE, { data: { field, id }, error })
+    throw error
+  }
 }
 
 async function removeFavourite({
@@ -243,22 +292,29 @@ async function removeFavourite({
   field,
   resourceLabel
 }) {
-  requireVesselId(vesselId)
-  requireFavouriteId(id, resourceLabel)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
+  try {
+    requireVesselId(vesselId)
+    requireFavouriteId(id, resourceLabel)
+    await enforceVesselProfileAccess({
+      vesselId,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
 
-  await removeFavouriteId(db, {
-    vesselId,
-    field,
-    id,
-    actorUserId: authenticationContext?.userId,
-    now: trustedNowIso()
-  })
+    await removeFavouriteId(db, {
+      vesselId,
+      field,
+      id,
+      actorUserId: authenticationContext?.userId,
+      now: trustedNowIso()
+    })
+
+    trace(logInfo, 'removeFavourite', SUCCESS, { data: { field, id } })
+  } catch (error) {
+    trace(logError, 'removeFavourite', FAILURE, { data: { field, id }, error })
+    throw error
+  }
 }
 
 export function listFavouriteGears(input) {

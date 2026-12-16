@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import {
   ARTIFACT_TYPES,
@@ -125,48 +126,72 @@ export async function retrieveSubmissionArtifact({
   submissionNumber,
   artifactType
 }) {
-  const type = resolvePublicArtifactType(artifactType)
-  if (!type) {
-    throw unsupportedArtifactTypeError()
-  }
+  try {
+    const type = resolvePublicArtifactType(artifactType)
+    if (!type) {
+      throw unsupportedArtifactTypeError()
+    }
 
-  const ownerUserId = authenticationContext?.userId
+    const ownerUserId = authenticationContext?.userId
 
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
 
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
-  }
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
 
-  const isCommitted = (catchRecord.artifacts ?? []).some(
-    (artifact) =>
-      artifact.submissionNumber === submissionNumber && artifact.type === type
-  )
+    const isCommitted = (catchRecord.artifacts ?? []).some(
+      (artifact) =>
+        artifact.submissionNumber === submissionNumber && artifact.type === type
+    )
 
-  if (!isCommitted) {
-    throw artifactNotCommittedError()
-  }
+    if (!isCommitted) {
+      throw artifactNotCommittedError()
+    }
 
-  const { body } = await retrieveCommittedArtifact(catchArtifactStore, {
-    catchRecordId,
-    submissionNumber,
-    type
-  })
-
-  const ownerBody =
-    type === ARTIFACT_TYPES.JSON_SNAPSHOT ? withoutStaffIdentity(body) : body
-
-  return Object.freeze({
-    body: ownerBody,
-    contentType: contentTypeForArtifactType(type),
-    contentLength: ownerBody.length,
-    filename: buildSafeFilename({
-      catchRecordReference: catchRecord.catchRecordReference,
+    const { body } = await retrieveCommittedArtifact(catchArtifactStore, {
+      catchRecordId,
       submissionNumber,
       type
     })
-  })
+
+    const ownerBody =
+      type === ARTIFACT_TYPES.JSON_SNAPSHOT ? withoutStaffIdentity(body) : body
+
+    const response = Object.freeze({
+      body: ownerBody,
+      contentType: contentTypeForArtifactType(type),
+      contentLength: ownerBody.length,
+      filename: buildSafeFilename({
+        catchRecordReference: catchRecord.catchRecordReference,
+        submissionNumber,
+        type
+      })
+    })
+
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'retrieveSubmissionArtifact',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, submissionNumber, type }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecordId,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'retrieveSubmissionArtifact',
+      message: 'FAILURE',
+      data: { submissionNumber },
+      error
+    })
+    throw error
+  }
 }

@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { deriveDisplayStatus } from '#/catch-recording/domain/display-status.js'
 import { evaluateGearsProgress } from '#/catch-recording/domain/gear-completeness.js'
 import { listCatchRecordsByOwner } from '#/catch-recording/persistence/catch-persistence.js'
@@ -55,19 +56,39 @@ export async function listCatchRecords({
   limit,
   status
 }) {
-  const ownerUserId = authenticationContext?.userId
+  try {
+    const ownerUserId = authenticationContext?.userId
 
-  const catchRecords = await listCatchRecordsByOwner(db, {
-    ownerUserId,
-    limit,
-    status
-  })
+    const catchRecords = await listCatchRecordsByOwner(db, {
+      ownerUserId,
+      limit,
+      status
+    })
 
-  const items = catchRecords.map(buildListingSummary)
+    const items = catchRecords.map(buildListingSummary)
 
-  return Object.freeze({
-    items: Object.freeze(items),
-    limit,
-    count: items.length
-  })
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      entity: 'CATCH-RECORD',
+      fn: 'listCatchRecords',
+      message: 'SUCCESS',
+      data: { count: items.length, limit, status }
+    })
+
+    return Object.freeze({
+      items: Object.freeze(items),
+      limit,
+      count: items.length
+    })
+  } catch (error) {
+    logError({
+      journey: 'CATCH-RETRIEVAL',
+      entity: 'CATCH-RECORD',
+      fn: 'listCatchRecords',
+      message: 'FAILURE',
+      data: { limit, status },
+      error
+    })
+    throw error
+  }
 }

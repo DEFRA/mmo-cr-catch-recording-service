@@ -23,7 +23,7 @@ function createHarness({ keySets }) {
       return new Map(Object.entries(next))
     })
   }
-  const logger = { warn: vi.fn(), debug: vi.fn() }
+  const logger = { warn: vi.fn(), debug: vi.fn(), error: vi.fn() }
   const provider = createSigningKeyProvider({
     metadataClient,
     jwksClient,
@@ -178,12 +178,16 @@ describe('#createSigningKeyProvider', () => {
   })
 
   test.each([
-    ['unavailable', failure(SigningKeyFailure.JWKS_UNAVAILABLE)],
-    ['no usable keys', failure(SigningKeyFailure.NO_USABLE_SIGNING_KEYS)],
-    ['an unexpected error', new Error('boom')]
+    ['unavailable', failure(SigningKeyFailure.JWKS_UNAVAILABLE), 'warn'],
+    [
+      'no usable keys',
+      failure(SigningKeyFailure.NO_USABLE_SIGNING_KEYS),
+      'warn'
+    ],
+    ['an unexpected error', new Error('boom'), 'error']
   ])(
     'Should preserve the previous valid snapshot when a due refresh fails with %s',
-    async (_name, error) => {
+    async (_name, error, level) => {
       const { provider, advance, logger } = createHarness({
         keySets: [{ 'kid-a': 'key-a' }, error]
       })
@@ -194,7 +198,7 @@ describe('#createSigningKeyProvider', () => {
         ok: true,
         key: 'key-a'
       })
-      expect(logger.warn).toHaveBeenCalledWith(
+      expect(logger[level]).toHaveBeenCalledWith(
         expect.objectContaining({ event: 'oidc.refresh', outcome: 'failure' }),
         expect.any(String)
       )

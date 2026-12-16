@@ -9,6 +9,17 @@ import { decideVesselAccess } from '#/catch-recording/security/vessel-access-pol
 import { enforcePolicyOutcome } from '#/catch-recording/security/policy-errors.js'
 import { isVesselSelectable } from './active-selection.js'
 import { mapVesselSnapshot } from './snapshot-mappers.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
+function trace(log, fn, message, fields) {
+  log({
+    journey: 'REFERENCE-DATA',
+    entity: 'VESSEL-PROFILE',
+    fn,
+    message,
+    ...fields
+  })
+}
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0
@@ -83,6 +94,7 @@ export async function resolveVessel({
         snapshot: null
       }
     }
+    trace(logError, 'resolveVessel', 'FAILURE', { error: cause })
     throw cause
   }
 
@@ -107,6 +119,7 @@ export async function resolveVessel({
     })
   )
 
+  trace(logDebug, 'resolveVessel', 'SUCCESS')
   return {
     result: createValidResult(),
     snapshot: mapVesselSnapshot(vessel)

@@ -1,4 +1,4 @@
-import { neutraliseCell } from './csv.js'
+import { neutraliseCell, toText } from './csv.js'
 import { channelLabel } from './history-presentation.js'
 
 /**
@@ -133,7 +133,7 @@ export function formatChannel(channel) {
 export function formatGearMeasurements(measurements) {
   return (measurements ?? [])
     .map((measurement) =>
-      `${measurement.label ?? ''}: ${measurement.value ?? ''} ${measurement.unit ?? ''}`.trimEnd()
+      `${measurement.label ?? ''}: ${toText(measurement.value ?? '')} ${measurement.unit ?? ''}`.trimEnd()
     )
     .join(MEASUREMENTS_SEPARATOR)
 }

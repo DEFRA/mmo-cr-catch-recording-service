@@ -60,7 +60,7 @@ function createHarness({ roles, definitions } = {}) {
   const roleDefinitionsCache = {
     getRoleDefinitions: vi.fn(async () => definitions ?? definitionsResult())
   }
-  const logger = { debug: vi.fn(), warn: vi.fn() }
+  const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const authorizer = createCapabilityAuthorizer({
     userRoleCache,
     roleDefinitionsCache,
@@ -504,6 +504,18 @@ describe('#createCapabilityAuthorizer', () => {
         outcome: AuthorizationOutcome.UNAVAILABLE,
         reason: UnavailableReason.INTERNAL_FAILURE
       })
+      expect(harness.logger.error).toHaveBeenCalledTimes(1)
+    })
+
+    test('Should log a denied decision at warn level', async () => {
+      const harness = createHarness({ roles: rolesResult([]) })
+
+      await decide(harness, READ)
+
+      expect(harness.logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: AuthorizationOutcome.DENIED }),
+        expect.any(String)
+      )
     })
 
     test.each([[null], [undefined], [{ userId: 'user-a' }], ['user-a']])(

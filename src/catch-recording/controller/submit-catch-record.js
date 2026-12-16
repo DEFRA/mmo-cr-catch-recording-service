@@ -35,12 +35,27 @@ import {
   buildActor
 } from '#/catch-recording/domain/record-metadata.js'
 import {
+  buildImmutableSnapshot,
   buildSnapshotMetadata,
   buildCommitMetadata
 } from './submission-metadata.js'
 import { resolveRecordAccess } from './record-access.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
+import {
+  catchRecordNotFoundError,
+  submissionIneligibleError,
+  submissionValidationError
+} from './submission-errors.js'
 import { refreshCatchEntries } from './catch-entry-refresh.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
+
+const LOG_JOURNEY = 'CATCH-SUBMISSION'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * Step 34/38: the `CatchSubmission` idempotent submission use case (`POST
@@ -63,32 +78,6 @@ const SYSTEM_ACTOR_ID = 'system'
 
 function trustedNowIso() {
   return new Date().toISOString()
-}
-
-function catchRecordNotFoundError() {
-  return new ApplicationError({
-    category: 'RESOURCE_NOT_FOUND',
-    code: 'CATCH_RECORD_NOT_FOUND',
-    message: 'The requested catch record could not be found.'
-  })
-}
-
-function submissionIneligibleError() {
-  return new ApplicationError({
-    category: 'INVALID_LIFECYCLE_TRANSITION',
-    code: 'CATCH_RECORD_SUBMISSION_INELIGIBLE',
-    message:
-      'Only a never-submitted draft or an amended draft may be submitted.'
-  })
-}
-
-function submissionValidationError(issues) {
-  return new ApplicationError({
-    category: 'BUSINESS_VALIDATION_FAILURE',
-    code: 'SUBMISSION_VALIDATION_FAILED',
-    message: 'The catch record is not ready for submission.',
-    details: issues
-  })
 }
 
 async function startIdempotencyClaim({
@@ -140,46 +129,6 @@ function buildSubmissionResponse(catchRecord) {
     submittedBy: catchRecord.submittedBy,
     artifacts: catchRecord.artifacts
   })
-}
-
-/**
- * Builds the exact immutable snapshot that will be stored as the JSON artifact and used to generate the
- * PDF receipt. Excludes `artifacts` (which describes the submission, not itself - including it would be
- * self-referential) and the purely mechanical `version` counter (an optimistic-concurrency detail, not
- * business evidence). Never mutates `catchRecord`.
- *
- * @param {object} catchRecord the authoritative persisted record (pre-commit)
- * @param {{ submissionNumber: number, submittedAt: string, submittedBy: string,
- *   snapshotMetadata: object }} facts `snapshotMetadata` is the additive Admin UI Support metadata
- *   (`channel`, `lateSubmission`, `receivedAt`, `amendment`); old artifacts are never rewritten
- * @returns {object}
- */
-function buildImmutableSnapshot(
-  catchRecord,
-  { submissionNumber, submittedAt, submittedBy, snapshotMetadata }
-) {
-  // `historySequence`, `submissions` and `retainedCatch` are mutable root bookkeeping, not evidence of
-  // this submission
-  const {
-    artifacts,
-    version,
-    historySequence,
-    submissions,
-    retainedCatch,
-    ...businessFields
-  } = catchRecord
-
-  return {
-    ...businessFields,
-    ...snapshotMetadata,
-    status: 'SUBMITTED',
-    numberOfSubmissions: submissionNumber,
-    hasUnsubmittedChanges: false,
-    submittedAt,
-    submittedBy,
-    updatedAt: submittedAt,
-    updatedBy: submittedBy
-  }
 }
 
 /**
@@ -559,24 +508,44 @@ async function finaliseSubmission({
   return response
 }
 
-/**
- * @param {Object} input
- * @param {import('mongodb').Db} input.db
- * @param {object} input.referenceDataClient the Step 15 Reference Data Service client
- * @param {object} input.catchArtifactStore the Step 33 `CatchArtifact` storage adapter
- * @param {{ userId: string }} input.authenticationContext
- * @param {string} input.catchRecordId
- * @param {number} input.expectedVersion
- * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
- * @param {number} [input.maxPdfRenderedItems]
- * @param {string} [input.businessTimezone] approved business timezone for the late-submission date
- * @param {number|null} [input.lateSubmissionThresholdDays] configured late threshold; unset = never late
- * @param {object} [input.callerSnapshot] trusted caller facts for the submitting-actor snapshot
- * @param {string} [input.correlationId]
- * @param {{ error: Function }} [input.logger] logs a failed (non-fatal) catch-entry read-model refresh
- * @returns {Promise<object>} The approved submission response.
- */
-export async function submitCatchRecord({
+async function commitAndRefresh({
+  logger,
+  businessTimezone,
+  lateSubmissionThresholdDays,
+  isStaff,
+  authenticationContext,
+  callerSnapshot,
+  ...input
+}) {
+  const { isResubmission, catchRecord } = input
+  const result = await storeAndCommitSubmission({
+    ...input,
+    metadataRules: {
+      isResubmission,
+      businessTimezone,
+      lateSubmissionThresholdDays,
+      submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
+    },
+    actor: buildCallerActor({
+      authenticationContext,
+      callerSnapshot,
+      vesselId: catchRecord.vessel?.id
+    })
+  })
+
+  // Derived read model: a failure is logged and never fails the committed submission
+  await refreshCatchEntries({
+    db: input.db,
+    recordId: input.catchRecordId,
+    reference: input.catchRecord.catchRecordReference,
+    snapshot: result.snapshot,
+    logger
+  })
+
+  return result
+}
+
+async function runSubmission({
   db,
   referenceDataClient,
   catchArtifactStore,
@@ -602,6 +571,11 @@ export async function submitCatchRecord({
     await loadSubmissionContext({ ...target, callerUserId, idempotencyKey })
 
   if (replayResponse) {
+    trace(logInfo, 'submitCatchRecord', SUCCESS, {
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      data: { id: catchRecordId, replay: true },
+      logger
+    })
     return replayResponse
   }
 
@@ -617,7 +591,7 @@ export async function submitCatchRecord({
     catchRecord.numberOfSubmissions
   )
 
-  const { snapshot, updated } = await storeAndCommitSubmission({
+  const { updated } = await commitAndRefresh({
     ...target,
     catchArtifactStore,
     catchRecord,
@@ -625,29 +599,15 @@ export async function submitCatchRecord({
     ownerUserId,
     maxPdfRenderedItems,
     isResubmission,
-    metadataRules: {
-      isResubmission,
-      businessTimezone,
-      lateSubmissionThresholdDays,
-      submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
-    },
-    actor: buildCallerActor({
-      authenticationContext,
-      callerSnapshot,
-      vesselId: catchRecord.vessel?.id
-    })
-  })
-
-  // Derived read model: a failure is logged and never fails the committed submission
-  await refreshCatchEntries({
-    db,
-    recordId: catchRecordId,
-    reference: catchRecord.catchRecordReference,
-    snapshot,
+    businessTimezone,
+    lateSubmissionThresholdDays,
+    isStaff,
+    authenticationContext,
+    callerSnapshot,
     logger
   })
 
-  return finaliseSubmission({
+  const response = await finaliseSubmission({
     db,
     updated,
     idempotencyKey,
@@ -656,4 +616,42 @@ export async function submitCatchRecord({
     catchRecordId,
     callerUserId
   })
+
+  trace(logInfo, 'submitCatchRecord', SUCCESS, {
+    reference: catchRecord.catchRecordReference ?? catchRecordId,
+    data: { id: catchRecordId, submissionNumber, isResubmission },
+    logger
+  })
+
+  return response
+}
+
+/**
+ * @param {Object} input
+ * @param {import('mongodb').Db} input.db
+ * @param {object} input.referenceDataClient the Step 15 Reference Data Service client
+ * @param {object} input.catchArtifactStore the Step 33 `CatchArtifact` storage adapter
+ * @param {{ userId: string }} input.authenticationContext
+ * @param {string} input.catchRecordId
+ * @param {number} input.expectedVersion
+ * @param {string|undefined} input.idempotencyKey optional `Idempotency-Key` header value
+ * @param {number} [input.maxPdfRenderedItems]
+ * @param {string} [input.businessTimezone] approved business timezone for the late-submission date
+ * @param {number|null} [input.lateSubmissionThresholdDays] configured late threshold; unset = never late
+ * @param {object} [input.callerSnapshot] trusted caller facts for the submitting-actor snapshot
+ * @param {string} [input.correlationId]
+ * @param {{ error: Function }} [input.logger] logs a failed (non-fatal) catch-entry read-model refresh
+ * @returns {Promise<object>} The approved submission response.
+ */
+export async function submitCatchRecord(input) {
+  try {
+    return await runSubmission(input)
+  } catch (error) {
+    trace(logError, 'submitCatchRecord', 'FAILURE', {
+      reference: input.catchRecordId,
+      logger: input.logger,
+      error
+    })
+    throw error
+  }
 }

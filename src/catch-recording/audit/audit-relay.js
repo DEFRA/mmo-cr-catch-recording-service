@@ -5,6 +5,15 @@ import {
   readAuditOutboxStats,
   scheduleAuditEventRetry
 } from '#/catch-recording/persistence/audit-outbox-persistence.js'
+import {
+  logDebug,
+  logError,
+  logInfo
+} from '#/common/helpers/logging/trace-log.js'
+
+const LOG_JOURNEY = 'AUDIT'
+const LOG_ENTITY = 'AUDIT-OUTBOX'
+const SUCCESS = 'SUCCESS'
 
 /** The single relay leader lock, taken through the existing `mongo-locks` helper (PRD F-10.5). */
 export const AUDIT_RELAY_LOCK_RESOURCE = 'audit-outbox-relay'
@@ -72,9 +81,23 @@ function reportStats({
   }
 
   if (alert) {
-    logger?.error?.(fields, 'audit-outbox-oldest-pending-over-threshold')
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'reportStats',
+      message: 'OLDEST-PENDING-OVER-THRESHOLD',
+      data: fields,
+      logger
+    })
   } else if (summary.delivered + summary.failed > 0) {
-    logger?.info?.(fields, 'audit-outbox-stats')
+    logInfo({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'reportStats',
+      message: SUCCESS,
+      data: fields,
+      logger
+    })
   } else {
     // An idle cycle is not logged
   }
@@ -92,33 +115,43 @@ function reportStats({
 async function drain({ db, client, now, batchSize, backoff }) {
   const summary = { delivered: 0, failed: 0 }
 
-  for (let batch = 0; batch < MAXIMUM_BATCHES_PER_CYCLE; batch += 1) {
+  let more = true
+  for (let batch = 0; more && batch < MAXIMUM_BATCHES_PER_CYCLE; batch += 1) {
     const due = await listDueAuditEvents(db, { now, limit: batchSize })
     if (due.length === 0) {
-      break
-    }
+      more = false
+    } else {
+      const { acceptedEventIds, errorCode } = await client.deliver(
+        due.map((entry) => entry.payload)
+      )
+      const outcome = await recordOutcome({
+        db,
+        due,
+        acceptedEventIds,
+        errorCode,
+        now,
+        ...backoff
+      })
+      summary.delivered += outcome.delivered
+      summary.failed += outcome.failed
 
-    const { acceptedEventIds, errorCode } = await client.deliver(
-      due.map((entry) => entry.payload)
-    )
-    const outcome = await recordOutcome({
-      db,
-      due,
-      acceptedEventIds,
-      errorCode,
-      now,
-      ...backoff
-    })
-    summary.delivered += outcome.delivered
-    summary.failed += outcome.failed
-
-    // A failure is retried later, never in a tight loop; a short batch means nothing more is due
-    if (outcome.failed > 0 || due.length < batchSize) {
-      break
+      // A failure is retried later, never in a tight loop; a short batch means nothing more is due
+      more = outcome.failed === 0 && due.length >= batchSize
     }
   }
 
   return summary
+}
+
+function cycleLog(log, logger, message, extra) {
+  log({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'runAuditRelayCycle',
+    message,
+    ...extra,
+    logger
+  })
 }
 
 /**
@@ -158,10 +191,14 @@ export async function runAuditRelayCycle({
   let lock
   try {
     lock = await acquireLock(locker, AUDIT_RELAY_LOCK_RESOURCE, logger)
-  } catch {
+  } catch (error) {
+    cycleLog(logError, logger, 'LOCK-FAILURE', { error })
     return idle
   }
   if (!lock) {
+    cycleLog(logDebug, logger, 'SKIPPED', {
+      data: { reason: 'lock-held-elsewhere' }
+    })
     return idle
   }
 
@@ -184,12 +221,12 @@ export async function runAuditRelayCycle({
       summary
     })
 
+    cycleLog(logDebug, logger, SUCCESS, {
+      data: { delivered: summary.delivered, failed: summary.failed, alert }
+    })
     return { skipped: false, ...summary, alert }
   } catch (error) {
-    logger?.error?.(
-      { event: 'audit-relay-cycle-failed', errorName: error?.name },
-      'audit-relay-cycle-failed'
-    )
+    cycleLog(logError, logger, 'FAILURE', { error })
     return { ...idle, skipped: false }
   } finally {
     await lock.free().catch(() => {})

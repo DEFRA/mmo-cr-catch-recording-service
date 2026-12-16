@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import { publicArtifactTypeFor } from '#/catch-recording/artifact/artifact-keys.js'
 import { findCatchRecordByIdForOwner } from '#/catch-recording/persistence/catch-persistence.js'
@@ -75,22 +76,43 @@ export async function listSubmissionArtifacts({
   authenticationContext,
   catchRecordId
 }) {
-  const ownerUserId = authenticationContext?.userId
+  try {
+    const ownerUserId = authenticationContext?.userId
 
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
 
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    const submissions = groupCommittedSubmissions(catchRecord.artifacts ?? [])
+
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'listSubmissionArtifacts',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, count: submissions.length }
+    })
+
+    return Object.freeze({
+      catchRecordId,
+      count: submissions.length,
+      submissions: Object.freeze(submissions)
+    })
+  } catch (error) {
+    logError({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecordId,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'listSubmissionArtifacts',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
-
-  const submissions = groupCommittedSubmissions(catchRecord.artifacts ?? [])
-
-  return Object.freeze({
-    catchRecordId,
-    count: submissions.length,
-    submissions: Object.freeze(submissions)
-  })
 }

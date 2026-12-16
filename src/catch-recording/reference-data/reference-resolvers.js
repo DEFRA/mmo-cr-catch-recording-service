@@ -13,6 +13,9 @@ import {
   mapSpeciesSnapshot,
   mapGearCharacteristicSnapshot
 } from './snapshot-mappers.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
+const LOG_REFERENCE_DATA = 'REFERENCE-DATA'
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0
@@ -112,6 +115,14 @@ async function resolveReference({
     }
     // Every other dependency failure (timeout, unavailable, invalid upstream response) stays distinct
     // from a validation outcome and is rethrown unchanged.
+    logError({
+      journey: LOG_REFERENCE_DATA,
+      entity: LOG_REFERENCE_DATA,
+      fn: 'resolveReference',
+      message: 'FAILURE',
+      data: { resource: resourceLabel },
+      error: cause
+    })
     throw cause
   }
 
@@ -126,6 +137,13 @@ async function resolveReference({
     }
   }
 
+  logDebug({
+    journey: LOG_REFERENCE_DATA,
+    entity: LOG_REFERENCE_DATA,
+    fn: 'resolveReference',
+    message: 'SUCCESS',
+    data: { resource: resourceLabel }
+  })
   return {
     result: createValidResult(),
     snapshot: mapSnapshot(resolved),

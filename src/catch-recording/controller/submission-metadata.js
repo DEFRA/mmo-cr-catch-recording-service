@@ -128,3 +128,43 @@ export function buildCommitMetadata({
     })
   }
 }
+
+/**
+ * Builds the exact immutable snapshot that will be stored as the JSON artifact and used to generate the
+ * PDF receipt. Excludes `artifacts` (which describes the submission, not itself - including it would be
+ * self-referential) and the purely mechanical `version` counter (an optimistic-concurrency detail, not
+ * business evidence). Never mutates `catchRecord`.
+ *
+ * @param {object} catchRecord the authoritative persisted record (pre-commit)
+ * @param {{ submissionNumber: number, submittedAt: string, submittedBy: string,
+ *   snapshotMetadata: object }} facts `snapshotMetadata` is the additive Admin UI Support metadata
+ *   (`channel`, `lateSubmission`, `receivedAt`, `amendment`); old artifacts are never rewritten
+ * @returns {object}
+ */
+export function buildImmutableSnapshot(
+  catchRecord,
+  { submissionNumber, submittedAt, submittedBy, snapshotMetadata }
+) {
+  // `historySequence`, `submissions` and `retainedCatch` are mutable root bookkeeping, not evidence of
+  // this submission
+  const {
+    artifacts,
+    version,
+    historySequence,
+    submissions,
+    retainedCatch,
+    ...businessFields
+  } = catchRecord
+
+  return {
+    ...businessFields,
+    ...snapshotMetadata,
+    status: 'SUBMITTED',
+    numberOfSubmissions: submissionNumber,
+    hasUnsubmittedChanges: false,
+    submittedAt,
+    submittedBy,
+    updatedAt: submittedAt,
+    updatedBy: submittedBy
+  }
+}

@@ -61,6 +61,10 @@ class UserRoleCache {
     safeLog(this.#logger, 'warn', { event, ...fields }, event)
   }
 
+  #error(event, fields) {
+    safeLog(this.#logger, 'error', { event, ...fields }, event)
+  }
+
   #evictIfNeeded() {
     if (this.#entries.size <= this.#maximumEntries) {
       return
@@ -134,7 +138,7 @@ class UserRoleCache {
       })
       return result
     } catch {
-      this.#warn('user-role-cache.unexpected-error', { correlationId })
+      this.#error('user-role-cache.unexpected-error', { correlationId })
       return cacheFailure(UserRoleCacheFailure.UNEXPECTED_CACHE_FAILURE)
     }
   }

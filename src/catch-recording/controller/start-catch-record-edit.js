@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 import { canStartEdit } from '#/catch-recording/domain/lifecycle-transitions.js'
 import {
   buildAmendment,
@@ -21,6 +22,14 @@ import { IDEMPOTENCY_OPERATION_SCOPES } from '#/catch-recording/persistence/idem
 import { computeRequestFingerprint } from '#/catch-recording/persistence/idempotency-fingerprint.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { resolveRecordAccess } from './record-access.js'
+
+const LOG_JOURNEY = 'CATCH-AMENDMENT'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * Step 37: in-place amendment edit-start (`POST /v1/catch-records/{catchRecordId}/edit-start`).
@@ -149,6 +158,41 @@ async function applyAmendmentStart({
   return updated
 }
 
+async function replayEditStart(db, claim, { catchRecordId, ownerUserId }) {
+  if (claim.outcome !== IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
+    return undefined
+  }
+  const existing = await findCatchRecordByIdForOwner(db, {
+    id: catchRecordId,
+    ownerUserId
+  })
+  if (!existing) {
+    return undefined
+  }
+  trace(logInfo, 'startCatchRecordEdit', SUCCESS, {
+    reference: existing.catchRecordReference ?? catchRecordId,
+    data: { id: catchRecordId, replay: true }
+  })
+  return buildStandardSaveResponse(existing)
+}
+
+function completeEditClaim(
+  db,
+  callerUserId,
+  catchRecordId,
+  { idempotencyKey, fingerprint }
+) {
+  return completeIdempotencyClaim(db, {
+    ownerUserId: callerUserId,
+    operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
+    idempotencyKey,
+    resourceId: catchRecordId,
+    fingerprint,
+    result: { id: catchRecordId },
+    allowedResultFields: ALLOWED_IDEMPOTENCY_RESULT_FIELDS
+  })
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -170,72 +214,77 @@ export async function startCatchRecordEdit({
   callerSnapshot,
   idempotencyKey
 }) {
-  const { ownerUserId, callerUserId } = await resolveRecordAccess({
-    db,
-    authenticationContext,
-    catchRecordId
-  })
-
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
-
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
-  }
-
-  let idempotency
-  if (idempotencyKey) {
-    idempotency = await startIdempotencyClaim({
+  try {
+    const { ownerUserId, callerUserId } = await resolveRecordAccess({
       db,
-      callerUserId,
+      authenticationContext,
+      catchRecordId
+    })
+
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    let idempotency
+    if (idempotencyKey) {
+      idempotency = await startIdempotencyClaim({
+        db,
+        callerUserId,
+        catchRecordId,
+        idempotencyKey,
+        expectedVersion,
+        amendmentReason
+      })
+
+      const replayed = await replayEditStart(db, idempotency.claim, {
+        catchRecordId,
+        ownerUserId
+      })
+      if (replayed) {
+        return replayed
+      }
+    }
+
+    if (!canStartEdit(catchRecord).valid) {
+      throw editStartIneligibleError()
+    }
+
+    const updated = await applyAmendmentStart({
+      db,
+      authenticationContext,
+      callerSnapshot,
+      catchRecord,
       catchRecordId,
-      idempotencyKey,
+      ownerUserId,
+      callerUserId,
       expectedVersion,
       amendmentReason
     })
 
-    if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
-      const existing = await findCatchRecordByIdForOwner(db, {
-        id: catchRecordId,
-        ownerUserId
+    const response = buildStandardSaveResponse(updated)
+
+    if (idempotencyKey) {
+      await completeEditClaim(db, callerUserId, catchRecordId, {
+        idempotencyKey,
+        fingerprint: idempotency.fingerprint
       })
-      if (existing) {
-        return buildStandardSaveResponse(existing)
-      }
     }
-  }
 
-  if (!canStartEdit(catchRecord).valid) {
-    throw editStartIneligibleError()
-  }
-
-  const updated = await applyAmendmentStart({
-    db,
-    authenticationContext,
-    callerSnapshot,
-    catchRecord,
-    catchRecordId,
-    ownerUserId,
-    callerUserId,
-    expectedVersion,
-    amendmentReason
-  })
-
-  const response = buildStandardSaveResponse(updated)
-
-  if (idempotencyKey) {
-    await completeIdempotencyClaim(db, {
-      ownerUserId: callerUserId,
-      operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
-      idempotencyKey,
-      resourceId: catchRecordId,
-      fingerprint: idempotency.fingerprint,
-      result: { id: catchRecordId },
-      allowedResultFields: ALLOWED_IDEMPOTENCY_RESULT_FIELDS
+    trace(logInfo, 'startCatchRecordEdit', SUCCESS, {
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      data: { id: catchRecordId, version: response.version }
     })
-  }
 
-  return response
+    return response
+  } catch (error) {
+    trace(logError, 'startCatchRecordEdit', 'FAILURE', {
+      reference: catchRecordId,
+      error
+    })
+    throw error
+  }
 }

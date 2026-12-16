@@ -2,7 +2,7 @@
 description: 'Expert Node.js backend developer for the DEFRA/MMO Catch Recording Catch Recording Service. Researches and implements an already-approved plan end-to-end: Hapi routes and plugins, Joi validation, Boom error handling, services, MongoDB data access, config, structured logging and Vitest tests. Owns the Research and Implement/Test stages of the working framework; it does not plan work or run a plan-approval gate itself.'
 name: 'Catch Recording Developer'
 tools: [vscode, execute, read, agent, edit, search, web, todo]
-model: 'Claude Sonnet 5 (copilot)'
+model: 'Claude Sonnet 5.5 (copilot)'
 argument-hint: 'Describe the backend feature, fix or refactor you want.'
 agents: ['Catch Recording Planner', 'Explore']
 ---

@@ -279,9 +279,7 @@ async function resolveAssignedRoles(
     return {
       ok: true,
       roleSource: ROLE_SOURCE_ACCESS_TOKEN,
-      roleIds: Array.isArray(user.roles) ? user.roles : [],
-      principal: undefined,
-      userRoleCacheState: undefined
+      roleIds: Array.isArray(user.roles) ? user.roles : []
     }
   }
 
@@ -382,8 +380,14 @@ function logDecision(logger, decision, correlationId, durationMs) {
     correlationId,
     durationMs
   }
-  const level =
-    decision.outcome === AuthorizationOutcome.UNAVAILABLE ? 'warn' : 'debug'
+  let level
+  if (decision.reason === UnavailableReason.INTERNAL_FAILURE) {
+    level = 'error'
+  } else if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
+    level = 'warn'
+  } else {
+    level = 'debug'
+  }
   safeLog(logger, level, entry, DECISION_EVENT)
 }
 

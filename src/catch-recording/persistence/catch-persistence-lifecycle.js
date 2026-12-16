@@ -11,6 +11,17 @@ import {
 } from './catch-persistence-errors.js'
 import { validateExpectedVersion } from './expected-version.js'
 import { PERSISTED_STATUSES } from '../domain/lifecycle-status.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-RECORD'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
+const NOT_FOUND = 'NOT-FOUND'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * `CatchPersistence`'s Step 34/36/37 lifecycle-commitment primitives (`applySubmission`,
@@ -110,6 +121,47 @@ function assertSafeSubmissionNumber(submissionNumber) {
   }
 }
 
+function commitSubmissionUpdate(
+  collection,
+  {
+    id,
+    ownerUserId,
+    matchedVersion,
+    submissionNumber,
+    artifacts,
+    submittedAt,
+    submittedBy,
+    updatedAt,
+    updatedBy,
+    metadata
+  }
+) {
+  return collection.findOneAndUpdate(
+    {
+      _id: id,
+      ownerUserId,
+      status: PERSISTED_STATUSES.DRAFT,
+      version: matchedVersion
+    },
+    {
+      $set: {
+        status: PERSISTED_STATUSES.SUBMITTED,
+        numberOfSubmissions: submissionNumber,
+        hasUnsubmittedChanges: false,
+        artifacts,
+        submittedAt,
+        submittedBy,
+        updatedAt,
+        updatedBy,
+        ...metadata.set
+      },
+      ...(metadata.push ? { $push: metadata.push } : {}),
+      $inc: { version: 1 }
+    },
+    { returnDocument: 'after' }
+  )
+}
+
 /**
  * Step 34/38's one atomic submission-commitment primitive, reused identically by first submission and
  * resubmission (the persisted source status is `DRAFT` in both cases - a never-submitted draft for the
@@ -184,39 +236,42 @@ export async function applySubmission(
 
   let document
   try {
-    document = await collection.findOneAndUpdate(
-      {
-        _id: id,
-        ownerUserId,
-        status: PERSISTED_STATUSES.DRAFT,
-        version: matchedVersion
-      },
-      {
-        $set: {
-          status: PERSISTED_STATUSES.SUBMITTED,
-          numberOfSubmissions: submissionNumber,
-          hasUnsubmittedChanges: false,
-          artifacts,
-          submittedAt,
-          submittedBy,
-          updatedAt,
-          updatedBy,
-          ...metadata.set
-        },
-        ...(metadata.push ? { $push: metadata.push } : {}),
-        $inc: { version: 1 }
-      },
-      { returnDocument: 'after' }
-    )
+    document = await commitSubmissionUpdate(collection, {
+      id,
+      ownerUserId,
+      matchedVersion,
+      submissionNumber,
+      artifacts,
+      submittedAt,
+      submittedBy,
+      updatedAt,
+      updatedBy,
+      metadata
+    })
   } catch (error) {
+    trace(logError, 'applySubmission', FAILURE, {
+      reference: id,
+      data: { expectedVersion: matchedVersion, submissionNumber },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    trace(logDebug, 'applySubmission', SUCCESS, {
+      reference: record.catchRecordReference ?? id,
+      data: { version: record.version, submissionNumber }
+    })
+    return record
   }
 
-  return classifySubmissionMiss(collection, { id, ownerUserId })
+  const missed = await classifySubmissionMiss(collection, { id, ownerUserId })
+  trace(logDebug, 'applySubmission', NOT_FOUND, {
+    reference: id,
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -242,10 +297,17 @@ async function classifySubmissionMiss(collection, { id, ownerUserId }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
-    throw ineligibleSubmissionError()
+    const error = ineligibleSubmissionError()
+    trace(logError, 'classifySubmissionMiss', FAILURE, { reference: id, error })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  trace(logError, 'classifySubmissionMiss', FAILURE, {
+    reference: id,
+    error: conflict
+  })
+  throw conflict
 }
 
 /**
@@ -298,14 +360,29 @@ export async function applyCompletion(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    trace(logError, 'applyCompletion', FAILURE, {
+      reference: id,
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    trace(logDebug, 'applyCompletion', SUCCESS, {
+      reference: record.catchRecordReference ?? id,
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyCompletionMiss(collection, { id })
+  const missed = await classifyCompletionMiss(collection, { id })
+  trace(logDebug, 'applyCompletion', NOT_FOUND, {
+    reference: id,
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -331,10 +408,17 @@ async function classifyCompletionMiss(collection, { id }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.SUBMITTED) {
-    throw ineligibleCompletionError()
+    const error = ineligibleCompletionError()
+    trace(logError, 'classifyCompletionMiss', FAILURE, { reference: id, error })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  trace(logError, 'classifyCompletionMiss', FAILURE, {
+    reference: id,
+    error: conflict
+  })
+  throw conflict
 }
 
 /** The two persisted statuses eligible for edit-start - a submitted or completed record may return to
@@ -410,14 +494,29 @@ export async function applyEditStart(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    trace(logError, 'applyEditStart', FAILURE, {
+      reference: id,
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    trace(logDebug, 'applyEditStart', SUCCESS, {
+      reference: record.catchRecordReference ?? id,
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyEditStartMiss(collection, { id, ownerUserId })
+  const missed = await classifyEditStartMiss(collection, { id, ownerUserId })
+  trace(logDebug, 'applyEditStart', NOT_FOUND, {
+    reference: id,
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -442,8 +541,15 @@ async function classifyEditStartMiss(collection, { id, ownerUserId }) {
   }
 
   if (!EDIT_START_ELIGIBLE_STATUSES.includes(existing.status)) {
-    throw ineligibleEditStartError()
+    const error = ineligibleEditStartError()
+    trace(logError, 'classifyEditStartMiss', FAILURE, { reference: id, error })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  trace(logError, 'classifyEditStartMiss', FAILURE, {
+    reference: id,
+    error: conflict
+  })
+  throw conflict
 }

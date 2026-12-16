@@ -1,11 +1,17 @@
 import { getVesselProfileCollection } from './vessel-profile-collection.js'
 import { toCanonicalProfile } from './vessel-profile-mapper.js'
 import { assertPlainString } from './persistence-guards.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   isDuplicateProfileKeyError,
   malformedVesselProfileDocumentError,
   unexpectedVesselProfilePersistenceError
 } from './vessel-profile-errors.js'
+
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'VESSEL-PROFILE'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
 
 export { ensureVesselProfileIndexes } from './vessel-profile-collection.js'
 
@@ -70,10 +76,25 @@ export async function findVesselProfile(db, vesselId) {
   try {
     document = await collection.findOne({ _id: vesselId })
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'findVesselProfile',
+      message: FAILURE,
+      error
+    })
     throw unexpectedVesselProfilePersistenceError(error)
   }
 
-  return mapStoredDocument(document, vesselId)
+  const profile = mapStoredDocument(document, vesselId)
+  logDebug({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'findVesselProfile',
+    message: SUCCESS,
+    data: { found: document !== null }
+  })
+  return profile
 }
 
 /**
@@ -117,10 +138,25 @@ export async function addFavouriteId(
       { upsert: true, returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'addFavouriteId',
+      message: FAILURE,
+      error
+    })
     throw unexpectedVesselProfilePersistenceError(error)
   }
 
-  return mapStoredDocument(document, vesselId)
+  const profile = mapStoredDocument(document, vesselId)
+  logDebug({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'addFavouriteId',
+    message: SUCCESS,
+    data: { field }
+  })
+  return profile
 }
 
 /**
@@ -156,10 +192,25 @@ export async function removeFavouriteId(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'removeFavouriteId',
+      message: FAILURE,
+      error
+    })
     throw unexpectedVesselProfilePersistenceError(error)
   }
 
-  return mapStoredDocument(document, vesselId)
+  const profile = mapStoredDocument(document, vesselId)
+  logDebug({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'removeFavouriteId',
+    message: SUCCESS,
+    data: { field }
+  })
+  return profile
 }
 
 function buildSkipperDocument({
@@ -289,13 +340,33 @@ export async function addSkipper(
     now
   })
 
-  const document = await attemptAddSkipper(
-    collection,
-    { vesselId, skipperDocument, normalisedName, actorUserId, now },
-    1
-  )
+  let document
+  try {
+    document = await attemptAddSkipper(
+      collection,
+      { vesselId, skipperDocument, normalisedName, actorUserId, now },
+      1
+    )
+  } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'addSkipper',
+      message: FAILURE,
+      error
+    })
+    throw error
+  }
 
-  return mapStoredDocument(document, vesselId)
+  const profile = mapStoredDocument(document, vesselId)
+  logDebug({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'addSkipper',
+    message: SUCCESS,
+    data: { skippers: profile.skippers?.length }
+  })
+  return profile
 }
 
 /**
@@ -328,8 +399,22 @@ export async function removeSkipper(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
+      fn: 'removeSkipper',
+      message: FAILURE,
+      error
+    })
     throw unexpectedVesselProfilePersistenceError(error)
   }
 
-  return mapStoredDocument(document, vesselId)
+  const profile = mapStoredDocument(document, vesselId)
+  logDebug({
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
+    fn: 'removeSkipper',
+    message: SUCCESS
+  })
+  return profile
 }

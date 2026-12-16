@@ -1,4 +1,17 @@
 import { readBoundedText } from '#/common/helpers/http/read-bounded-text.js'
+import {
+  logDebug,
+  logError,
+  logWarn
+} from '#/common/helpers/logging/trace-log.js'
+
+const LOG_JOURNEY = 'AUDIT'
+const LOG_ENTITY = 'AUDIT-OUTBOX'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 const AUDIT_EVENTS_PATH = '/v1/audit-events'
 const MAXIMUM_EVENTS_PER_REQUEST = 500
@@ -130,13 +143,34 @@ export function createAuditDeliveryClient({
 
       if (response.status === HTTP_MULTI_STATUS) {
         const text = await readBoundedText(response, MAXIMUM_RESPONSE_BYTES)
-        return readPartialOutcome(text, new Set(eventIds))
+        const outcome = readPartialOutcome(text, new Set(eventIds))
+        trace(logDebug, 'deliver', 'PARTIAL', {
+          data: {
+            statusCode: response.status,
+            sent: eventIds.length,
+            accepted: outcome.acceptedEventIds.length,
+            errorCode: outcome.errorCode
+          }
+        })
+        return outcome
       }
 
-      return response.ok
-        ? { acceptedEventIds: eventIds, errorCode: null }
-        : failure(`HTTP_${response.status}`)
+      if (response.ok) {
+        trace(logDebug, 'deliver', 'SUCCESS', {
+          data: { statusCode: response.status, sent: eventIds.length }
+        })
+        return { acceptedEventIds: eventIds, errorCode: null }
+      }
+
+      trace(logWarn, 'deliver', FAILURE, {
+        data: { statusCode: response.status, sent: eventIds.length }
+      })
+      return failure(`HTTP_${response.status}`)
     } catch (error) {
+      trace(logError, 'deliver', FAILURE, {
+        data: { sent: events.length },
+        error
+      })
       return failureFromError(error)
     }
   }

@@ -10,6 +10,12 @@ const ACCESS_CATEGORIES = new Set([
   'DEPENDENCY_UNAVAILABLE'
 ])
 
+const ACCESS_OUTCOMES = Object.freeze({
+  503: 'unavailable',
+  403: 'denied',
+  401: 'failure'
+})
+
 /**
  * The single, central Hapi HTTP error-mapping boundary.
  *
@@ -56,7 +62,9 @@ export const errorMapping = {
               event: 'access-response',
               category: response.category,
               statusCode,
+              outcome: ACCESS_OUTCOMES[statusCode],
               reason: response.meta?.reason,
+              reference: request.params?.catchRecordId,
               correlationId
             },
             'access response emitted'

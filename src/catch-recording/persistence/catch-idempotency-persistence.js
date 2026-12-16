@@ -1,4 +1,5 @@
 import { getCatchIdempotencyCollection } from './catch-idempotency-collection.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   assertPlainString,
   assertAllowedChanges
@@ -16,6 +17,15 @@ import {
   malformedIdempotencyClaimDocumentError,
   unexpectedIdempotencyPersistenceError
 } from './catch-idempotency-errors.js'
+
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'IDEMPOTENCY-CLAIM'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
 
 /**
  * `CatchPersistence`'s targeted-idempotency capability (Step 12) — the sole Catch Recording owner of
@@ -149,20 +159,43 @@ export async function claimIdempotency(
 
   try {
     await collection.insertOne(document)
+    trace(logDebug, 'claimIdempotency', SUCCESS, {
+      reference: scopedResourceId,
+      data: { outcome: IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED, operationScope }
+    })
     return Object.freeze({ outcome: IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED })
   } catch (error) {
     if (!isDuplicateIdempotencyClaimError(error)) {
+      trace(logError, 'claimIdempotency', FAILURE, {
+        reference: scopedResourceId,
+        data: { operationScope },
+        error
+      })
       throw unexpectedIdempotencyPersistenceError(error)
     }
   }
 
-  return classifyExistingClaim(collection, {
-    ownerUserId,
-    operationScope,
-    idempotencyKey,
-    resourceId: scopedResourceId,
-    fingerprint
-  })
+  try {
+    const claim = await classifyExistingClaim(collection, {
+      ownerUserId,
+      operationScope,
+      idempotencyKey,
+      resourceId: scopedResourceId,
+      fingerprint
+    })
+    trace(logDebug, 'claimIdempotency', SUCCESS, {
+      reference: scopedResourceId,
+      data: { outcome: claim.outcome, operationScope }
+    })
+    return claim
+  } catch (error) {
+    trace(logError, 'claimIdempotency', FAILURE, {
+      reference: scopedResourceId,
+      data: { operationScope },
+      error
+    })
+    throw error
+  }
 }
 
 async function classifyExistingClaim(
@@ -201,6 +234,37 @@ async function classifyExistingClaim(
   }
 
   return Object.freeze({ outcome: IDEMPOTENCY_CLAIM_OUTCOMES.IN_PROGRESS })
+}
+
+function completePendingClaim(
+  collection,
+  {
+    ownerUserId,
+    operationScope,
+    idempotencyKey,
+    resourceId,
+    fingerprint,
+    completedResult
+  }
+) {
+  return collection.findOneAndUpdate(
+    {
+      ownerUserId,
+      operationScope,
+      idempotencyKey,
+      resourceId,
+      fingerprint,
+      state: CLAIM_STATES.PENDING
+    },
+    {
+      $set: {
+        state: CLAIM_STATES.COMPLETED,
+        completedAt: trustedNowIso(),
+        result: completedResult
+      }
+    },
+    { returnDocument: 'after' }
+  )
 }
 
 /**
@@ -247,40 +311,54 @@ export async function completeIdempotencyClaim(
 
   let document
   try {
-    document = await collection.findOneAndUpdate(
-      {
-        ownerUserId,
-        operationScope,
-        idempotencyKey,
-        resourceId: scopedResourceId,
-        fingerprint,
-        state: CLAIM_STATES.PENDING
-      },
-      {
-        $set: {
-          state: CLAIM_STATES.COMPLETED,
-          completedAt: trustedNowIso(),
-          result: completedResult
-        }
-      },
-      { returnDocument: 'after' }
-    )
+    document = await completePendingClaim(collection, {
+      ownerUserId,
+      operationScope,
+      idempotencyKey,
+      resourceId: scopedResourceId,
+      fingerprint,
+      completedResult
+    })
   } catch (error) {
+    trace(logError, 'completeIdempotencyClaim', FAILURE, {
+      reference: scopedResourceId,
+      data: { operationScope },
+      error
+    })
     throw unexpectedIdempotencyPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredResult(document)
+    const stored = mapStoredResult(document)
+    trace(logDebug, 'completeIdempotencyClaim', SUCCESS, {
+      reference: scopedResourceId,
+      data: { operationScope }
+    })
+    return stored
   }
 
-  return classifyCompletionMiss(collection, {
-    ownerUserId,
-    operationScope,
-    idempotencyKey,
-    resourceId: scopedResourceId,
-    fingerprint,
-    candidateResult: completedResult
-  })
+  try {
+    const storedResult = await classifyCompletionMiss(collection, {
+      ownerUserId,
+      operationScope,
+      idempotencyKey,
+      resourceId: scopedResourceId,
+      fingerprint,
+      candidateResult: completedResult
+    })
+    trace(logDebug, 'completeIdempotencyClaim', SUCCESS, {
+      reference: scopedResourceId,
+      data: { operationScope, replayed: true }
+    })
+    return storedResult
+  } catch (error) {
+    trace(logError, 'completeIdempotencyClaim', FAILURE, {
+      reference: scopedResourceId,
+      data: { operationScope },
+      error
+    })
+    throw error
+  }
 }
 
 async function classifyCompletionMiss(

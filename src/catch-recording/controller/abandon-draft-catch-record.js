@@ -7,6 +7,8 @@ import {
   CATCH_HISTORY_EVENT_TYPES
 } from '#/catch-recording/persistence/catch-history-persistence.js'
 
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
+
 /**
  * Step 19: eligible never-submitted draft abandonment (`DELETE /v1/catch-records/{catchRecordId}`).
  *
@@ -35,22 +37,44 @@ export async function abandonDraftCatchRecord({
   catchRecordId,
   expectedVersion
 }) {
-  const ownerUserId = authenticationContext?.userId
-  const matchedVersion = validateExpectedVersion(expectedVersion)
+  try {
+    const ownerUserId = authenticationContext?.userId
+    const matchedVersion = validateExpectedVersion(expectedVersion)
 
-  const deleted = await deleteEligibleDraftForOwner(db, {
-    id: catchRecordId,
-    ownerUserId,
-    expectedVersion: matchedVersion
-  })
-
-  if (deleted) {
-    await appendCatchHistoryEvent(db, {
-      catchRecordId: deleted.id,
+    const deleted = await deleteEligibleDraftForOwner(db, {
+      id: catchRecordId,
       ownerUserId,
-      eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_ABANDONED,
-      timestamp: new Date().toISOString(),
-      actorUserId: ownerUserId
+      expectedVersion: matchedVersion
     })
+
+    if (deleted) {
+      await appendCatchHistoryEvent(db, {
+        catchRecordId: deleted.id,
+        ownerUserId,
+        eventType: CATCH_HISTORY_EVENT_TYPES.DRAFT_ABANDONED,
+        timestamp: new Date().toISOString(),
+        actorUserId: ownerUserId
+      })
+    }
+
+    logInfo({
+      journey: 'DRAFT-ABANDON',
+      reference: catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'abandonDraftCatchRecord',
+      message: 'SUCCESS',
+      data: { deleted: Boolean(deleted), expectedVersion }
+    })
+  } catch (error) {
+    logError({
+      journey: 'DRAFT-ABANDON',
+      reference: catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'abandonDraftCatchRecord',
+      message: 'FAILURE',
+      data: { expectedVersion },
+      error
+    })
+    throw error
   }
 }

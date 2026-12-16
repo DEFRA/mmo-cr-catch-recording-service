@@ -303,6 +303,30 @@ NO_PROXY=...
 
 No additional proxy configuration is required in the service.
 
+## Logging
+
+Every JS file logs through `src/common/helpers/logging/trace-log.js` (`logInfo`, `logWarn`, `logDebug`,
+`logError`), which writes bracketed messages:
+`[JOURNEY][REFERENCE][ENTITY][JS_FUNCTION][MESSAGE][extra...]`, for example:
+
+```js
+logInfo({
+  journey: 'DOCUMENT-SUBMISSION',
+  reference,
+  entity: 'SUBMIT',
+  fn: 'submitDocument',
+  message: 'SUCCESS'
+})
+// [DOCUMENT-SUBMISSION][GBR-2026-SD-BF36AD237][SUBMIT][submitDocument][SUCCESS]
+```
+
+Journey, entity and message tokens are free-form literal strings written inline and chosen per function
+(upper-kebab-case recommended); there is no constants file. The `REFERENCE` token is omitted when no reference is known.
+
+Never log tokens, Authorization headers, emails, names, addresses or request bodies. See
+[ADR 0007](docs/adr/0007-structured-traceable-log-message-format.md); the Catch Record reference is the only
+vessel-derived value allowed in logs per [ADR 0008](docs/adr/0008-exception-log-catch-record-reference.md).
+
 ## Docker
 
 Build:
