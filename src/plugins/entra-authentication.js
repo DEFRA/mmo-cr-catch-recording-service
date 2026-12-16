@@ -9,7 +9,8 @@ export { ENTRA_AUTH_STRATEGY }
  * Registers the `entra-bearer` Hapi authentication strategy: validates Entra access tokens locally with
  * the per-tenant signing-key providers (customer `user` tenant and optional workforce `staff` tenant,
  * ADR 0002) and establishes the trusted authenticated-user context - including the caller `kind` taken only
- * from the validating tenant - from `entra.userIdClaim` (`getAuthenticatedUser`). When a tenant is not
+ * from the validating tenant - from `entra.userIdClaim` (`getAuthenticatedUser`). Staff roles come from the `entra.staffRolesClaim` of the
+ * validated token. When a tenant is not
  * configured its tokens are rejected (staff disabled: 401), and it never falls back to any other form of
  * authentication.
  */
@@ -41,6 +42,7 @@ export const entraAuthentication = {
       server.auth.strategy(ENTRA_AUTH_STRATEGY, ENTRA_AUTH_STRATEGY, {
         validator,
         userIdClaim: entra.userIdClaim,
+        staffRolesClaim: entra.staffRolesClaim ?? undefined,
         telemetry: server.securityTelemetry
       })
     }

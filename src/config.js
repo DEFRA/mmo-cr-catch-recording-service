@@ -299,6 +299,12 @@ export const config = convict({
       default: testValue('oid'),
       env: 'ENTRA_USER_ID_CLAIM'
     },
+    staffRolesClaim: {
+      doc: 'Name of the claim in a validated staff (workforce) access token that carries the caller plain role ids (no vessel part). Staff roles are read only from this claim and the User Profile Service is not consulted for them.',
+      format: String,
+      default: 'roles',
+      env: 'ENTRA_STAFF_ROLES_CLAIM'
+    },
     metadataRefreshIntervalSeconds: {
       doc: 'Seconds after which cached OIDC metadata and signing keys are refreshed on the normal refresh policy',
       format: 'nat',

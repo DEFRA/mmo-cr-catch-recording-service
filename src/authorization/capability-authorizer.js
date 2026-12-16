@@ -137,14 +137,26 @@ function unavailableForDefinitions(failure) {
 
 const DECISION_EVENT = 'authorization.decision'
 
-function collectGrants(roleIds, capabilitiesByRole, capabilityId) {
-  // Assigned roles are `[vessel]--[role]`: the role's capabilities apply to that vessel only (for staff the
-  // vessel part is a placeholder that evaluate() ignores)
+// Staff roles are plain role ids taken from the access token: there is no vessel part, so the role id is
+// looked up as-is and the vessel is a placeholder that evaluate() ignores for staff
+const STAFF_PLACEHOLDER_VESSEL = 'staff'
+
+function parseAssignedRole(assignedRoleId, isStaff) {
+  return isStaff
+    ? Object.freeze({
+        vesselId: STAFF_PLACEHOLDER_VESSEL,
+        roleId: assignedRoleId
+      })
+    : parseVesselScopedRole(assignedRoleId)
+}
+
+function collectGrants(roleIds, capabilitiesByRole, capabilityId, isStaff) {
+  // Customer roles are `[vessel]--[role]`: the role's capabilities apply to that vessel only
   let unknownRoleCount = 0
   const grantingVesselIds = new Set()
   const grantingRoles = []
   for (const assignedRoleId of roleIds) {
-    const scoped = parseVesselScopedRole(assignedRoleId)
+    const scoped = parseAssignedRole(assignedRoleId, isStaff)
     const capabilities = scoped && capabilitiesByRole.get(scoped.roleId)
     if (!capabilities) {
       unknownRoleCount += 1
@@ -184,7 +196,8 @@ function evaluate(
   const { unknownRoleCount, grantingVesselIds, grantingRoles } = collectGrants(
     roleIds,
     capabilitiesByRole,
-    capabilityId
+    capabilityId,
+    isStaff
   )
   if (isStaff) {
     // Staff are never vessel or owner scoped: any role granting the admin capability allows it, and the
@@ -249,6 +262,44 @@ function hasValidRequest(capability, vesselId) {
   )
 }
 
+const ROLE_SOURCE_ACCESS_TOKEN = 'access-token'
+const ROLE_SOURCE_USER_PROFILE = 'user-profile'
+
+/**
+ * Staff roles come only from the validated access token carried by the trusted context (no User Profile
+ * Service lookup, no cache); customer roles come from the user-role cache.
+ */
+async function resolveAssignedRoles(
+  userRoleCache,
+  user,
+  isStaff,
+  { correlationId, signal }
+) {
+  if (isStaff) {
+    return {
+      ok: true,
+      roleSource: ROLE_SOURCE_ACCESS_TOKEN,
+      roleIds: Array.isArray(user.roles) ? user.roles : [],
+      principal: undefined,
+      userRoleCacheState: undefined
+    }
+  }
+
+  const userRoles = await userRoleCache.getUserRoles(user, {
+    correlationId,
+    signal
+  })
+  return userRoles.ok
+    ? {
+        ok: true,
+        roleSource: ROLE_SOURCE_USER_PROFILE,
+        roleIds: userRoles.value.roleIds,
+        principal: userRoles.value.principal,
+        userRoleCacheState: userRoles.cacheState
+      }
+    : userRoles
+}
+
 async function decide(
   { userRoleCache, roleDefinitionsCache },
   user,
@@ -273,22 +324,23 @@ async function decide(
     })
   }
 
-  const userRoles = await userRoleCache.getUserRoles(user, {
+  const assigned = await resolveAssignedRoles(userRoleCache, user, isStaff, {
     correlationId,
     signal
   })
-  if (!userRoles.ok) {
-    return unavailableForUserRoles(userRoles)
+  if (!assigned.ok) {
+    return unavailableForUserRoles(assigned)
   }
 
   const { capabilityId } = capability
-  const userRoleCacheState = userRoles.cacheState
-  if (userRoles.value.roleIds.length === 0) {
+  const { userRoleCacheState, roleSource } = assigned
+  if (assigned.roleIds.length === 0) {
     return Object.freeze({
       outcome: AuthorizationOutcome.DENIED,
       reason: DenialReason.NO_ASSIGNED_ROLES,
       capability: capabilityId,
-      userRoleCacheState
+      userRoleCacheState,
+      roleSource
     })
   }
 
@@ -301,15 +353,16 @@ async function decide(
   }
 
   return evaluate(
-    userRoles.value.roleIds,
+    assigned.roleIds,
     definitions.snapshot,
     { capabilityId, vesselId, isStaff },
     {
       userRoleCacheState,
+      roleSource,
       roleDefinitionsCacheState: definitions.cacheState,
       staleDefinitionsUsed: definitions.freshness === SnapshotState.STALE
     },
-    userRoles.value.principal
+    assigned.principal
   )
 }
 
@@ -321,6 +374,7 @@ function logDecision(logger, decision, correlationId, durationMs) {
     capability: decision.capability,
     definitionsVersion: decision.definitionsVersion,
     userRoleCacheState: decision.userRoleCacheState,
+    roleSource: decision.roleSource,
     roleDefinitionsCacheState: decision.roleDefinitionsCacheState,
     staleDefinitionsUsed: decision.staleDefinitionsUsed,
     unknownRoleCount: decision.unknownRoleCount,
@@ -337,13 +391,17 @@ function logDecision(logger, decision, correlationId, durationMs) {
  * Evaluates the approved any-role-grants rule for one required capability. Stateless: it holds no
  * authorization data of its own and consumes only the Step 07 and Step 08 cache contracts.
  *
- * Assigned roles have the form `[vessel]--[role]` (for example `VRO5--Owner`): the role part is looked up
+ * Staff callers' assigned roles are the plain role ids from their access token (no vessel part); they are
+ * looked up directly in the role definitions.
+ *
+ * Customer assigned roles have the form `[vessel]--[role]` (for example `VRO5--Owner`): the role part is looked up
  * in the role definitions and its capabilities apply to that vessel only. A role that is not of that form
  * is unrecognised and grants nothing.
  *
  * Decision order (deterministic):
  *  1. no trusted user context, or an invalid required capability -> unavailable (fail closed);
- *  2. user-role data unavailable (incl. expired + failed refresh, invalid data, cancellation) -> unavailable;
+ *  2. user-role data unavailable (customer callers only; staff roles come from the validated access token,
+ *     so a staff caller never depends on the User Profile Service) (incl. expired + failed refresh, invalid data, cancellation) -> unavailable;
  *  3. valid but empty roles (unknown user or no roles) -> denied, without loading role definitions;
  *  4. role definitions unavailable (incl. over-stale, absent + failed load) -> unavailable;
  *  5. required capability absent from every current definition -> denied;

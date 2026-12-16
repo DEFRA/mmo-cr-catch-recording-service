@@ -107,8 +107,25 @@ describe('#entraAuthentication with a workforce (staff) tenant', () => {
     expect(response.result.user).toEqual({
       userId: SUBJECT,
       kind: 'staff',
-      clientId: null
+      clientId: null,
+      roles: []
     })
+  })
+
+  test('Should carry the plain role ids of the staff token and drop invalid entries', async () => {
+    const response = await get(
+      await staffToken({
+        claims: {
+          iss: STAFF_ISSUER,
+          aud: STAFF_AUDIENCE,
+          oid: SUBJECT,
+          roles: ['HelplineTeam', 'bad role', 42, 'HelplineTeam']
+        }
+      })
+    )
+
+    expect(response.statusCode).toBe(200)
+    expect(response.result.user.roles).toEqual(['HelplineTeam'])
   })
 
   test('Should classify the same subject from the customer tenant as user', async () => {

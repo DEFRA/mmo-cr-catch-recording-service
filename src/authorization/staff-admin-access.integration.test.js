@@ -35,6 +35,8 @@ const HELPLINE = 'staff-helpline'
 const NO_ROLES = 'staff-without-roles'
 const FISHER = 'fisher-owner'
 
+const STAFF_ROLES = { [HELPLINE]: ['HelplineTeam'], [NO_ROLES]: [] }
+
 const entra = {
   userIssuer: TEST_ISSUER,
   userAudience: TEST_AUDIENCE,
@@ -53,15 +55,6 @@ const body = (json) => () => ({
   json,
   headers: { 'content-type': 'application/json' }
 })
-const userRoles = (subject, roles) =>
-  body({
-    schemaVersion: '1.1',
-    definitionsVersion: '1',
-    userId: subject,
-    roles,
-    principal: { kind: 'staff', displayName: 'Lucy Harper' }
-  })
-
 async function createServer({ withStaffTenant = true } = {}) {
   const userKey = await createTestSigningKey('user-kid')
   const staffKey = await createTestSigningKey('staff-kid')
@@ -95,8 +88,6 @@ async function createServer({ withStaffTenant = true } = {}) {
         }
       ]
     }),
-    [rolesUrl(HELPLINE)]: userRoles(HELPLINE, ['admin--HelplineTeam']),
-    [rolesUrl(NO_ROLES)]: userRoles(NO_ROLES, []),
     [rolesUrl(FISHER)]: body({
       schemaVersion: '1.0',
       definitionsVersion: '1',
@@ -171,9 +162,15 @@ async function createServer({ withStaffTenant = true } = {}) {
   ])
   await server.initialize()
 
-  const staffToken = (oid) =>
+  // Staff roles are read from the token itself (plain role ids); the User Profile Service is not asked
+  const staffToken = (oid, roles = STAFF_ROLES[oid]) =>
     signTestToken(staffKey, {
-      claims: { iss: STAFF_ISSUER, aud: STAFF_AUDIENCE, oid }
+      claims: {
+        iss: STAFF_ISSUER,
+        aud: STAFF_AUDIENCE,
+        oid,
+        ...(roles !== undefined && { roles })
+      }
     })
   const fisherToken = (oid) => signTestToken(userKey, { claims: { oid } })
   const call = (token, url = '/v1/admin/probe', method = 'GET') =>
@@ -280,6 +277,45 @@ describe('staff access to admin capabilities (PRD F-1)', () => {
     const response = await harness.call(await harness.staffToken(HELPLINE))
 
     expect(response.statusCode).toBe(401)
+  })
+
+  test('Should authorise staff from the token roles without calling the User Profile Service', async () => {
+    harness = await createServer()
+
+    const response = await harness.call(await harness.staffToken(HELPLINE))
+
+    expect(response.statusCode).toBe(200)
+    expect(harness.fetchFn.countFor(rolesUrl(HELPLINE))).toBe(0)
+  })
+
+  test('Should return 403 to a staff token without a roles claim', async () => {
+    harness = await createServer()
+
+    const response = await harness.call(
+      await harness.staffToken('staff-no-claim', undefined)
+    )
+
+    expect(response.statusCode).toBe(403)
+  })
+
+  test('Should return 403 to a staff token whose roles claim is not an array', async () => {
+    harness = await createServer()
+
+    const response = await harness.call(
+      await harness.staffToken(HELPLINE, 'HelplineTeam')
+    )
+
+    expect(response.statusCode).toBe(403)
+  })
+
+  test('Should not accept a vessel-scoped role for a staff caller', async () => {
+    harness = await createServer()
+
+    const response = await harness.call(
+      await harness.staffToken(HELPLINE, ['admin--HelplineTeam'])
+    )
+
+    expect(response.statusCode).toBe(403)
   })
 
   test('Should return 401 without a token', async () => {

@@ -112,6 +112,11 @@ request with the generic `401 AUTHENTICATION_REQUIRED`; a failed request has no 
   opaque string) and the mock User Profile Service uses non-GUID identifiers, so no GUID constraint is
   imposed and the value is preserved exactly (no case folding). Assumption recorded; confirm the final
   claim with the Identity/DevOps owners.
+- **Staff roles (ADR 0006).** For a `staff` caller only, the plain role ids (no vessel part) are read from
+  `entra.staffRolesClaim` (default `roles`) of the validated token and carried as `roles` on the context; the
+  User Profile Service is not asked. A missing, non-array or oversized (over 100) claim gives no roles (403 on
+  admin routes); invalid entries are dropped and duplicates removed. The `auth.staff-roles` log records the
+  outcome and counts only, never the role values. A roles claim on a customer token is ignored.
 - **Context.** `Object.freeze({ userId })` - no token, claims, roles, scopes, capabilities, e-mail, name
   or profile data. It is the request's Hapi credentials, so it is request-scoped (no module-level
   "current user"); concurrent requests cannot observe each other's identity.
@@ -705,6 +710,7 @@ service refuses to start without them. Examples are synthetic. Units are in the 
 | `adminRoutes.enabled`                                       | `ADMIN_ROUTES_ENABLED`                                        | Default `false`; roll-back switch for `/v1/admin`                                      |
 | `entra.allowedAlgorithms`                                   | `ENTRA_ALLOWED_ALGORITHMS`                                    | Default `RS256` (only supported value)                                                 |
 | `entra.userIdClaim`                                         | `ENTRA_USER_ID_CLAIM`                                         | Stable identifier claim, for example `oid`; no fallback claim                          |
+| `entra.staffRolesClaim`                                     | `ENTRA_STAFF_ROLES_CLAIM`                                     | Default `roles`; claim of a staff token holding plain role ids (ADR 0006)              |
 | `entra.metadataRefreshIntervalSeconds`                      | `ENTRA_METADATA_REFRESH_INTERVAL_SECONDS`                     | Normal metadata/JWKS refresh                                                           |
 | `entra.minimumRefreshIntervalSeconds`                       | `ENTRA_MINIMUM_REFRESH_INTERVAL_SECONDS`                      | Refresh-storm throttle, including unknown `kid`                                        |
 | `entra.requestTimeoutMs`                                    | `ENTRA_REQUEST_TIMEOUT_MS`                                    | Metadata and JWKS requests                                                             |

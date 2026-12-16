@@ -24,6 +24,10 @@ const LOG_FIELDS = Object.freeze([
   'definitionsVersion',
   'capability',
   'unknownRoleCount',
+  'roleSource',
+  'roleCount',
+  'receivedRoleCount',
+  'rejectedRoleCount',
   'keyCount',
   'durationMs',
   'correlationId'
@@ -63,6 +67,10 @@ const EVENTS = Object.freeze({
   'oidc.lookup': {
     counter: 'authSigningKeyLookups',
     dimensions: ['outcome', 'reason']
+  },
+  'auth.staff-roles': {
+    counter: 'authStaffRoleExtractions',
+    dimensions: ['outcome']
   },
   'user-profile.request': {
     counter: 'authUserProfileRequests',
