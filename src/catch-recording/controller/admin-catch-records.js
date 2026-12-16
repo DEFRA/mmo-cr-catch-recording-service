@@ -16,6 +16,10 @@ import {
 } from './admin-search-guards.js'
 import { toAdminDetail, toAdminPage } from './admin-catch-record-view.js'
 
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * The staff catch-record search and detail use cases (Admin UI Support F-3). Framework-neutral.
  *
@@ -69,9 +73,9 @@ export async function searchAdminCatchRecords({ db, query }) {
 
     logDebug({
       journey: 'ADMIN-SEARCH',
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'searchAdminCatchRecords',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { page, pageSize, totalItems: response.totalItems }
     })
 
@@ -79,9 +83,9 @@ export async function searchAdminCatchRecords({ db, query }) {
   } catch (error) {
     logError({
       journey: 'ADMIN-SEARCH',
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'searchAdminCatchRecords',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error
@@ -157,9 +161,9 @@ export async function getAdminCatchRecord({
     logDebug({
       journey: 'ADMIN-VIEW',
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'getAdminCatchRecord',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { submissionNumber }
     })
 
@@ -168,9 +172,9 @@ export async function getAdminCatchRecord({
     logError({
       journey: 'ADMIN-VIEW',
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'getAdminCatchRecord',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error

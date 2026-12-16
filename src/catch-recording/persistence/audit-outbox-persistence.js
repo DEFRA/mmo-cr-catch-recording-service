@@ -7,6 +7,11 @@ import {
 import { toHistoryEvent } from './catch-history-mapper.js'
 import { buildLifecycleAuditEvent } from '#/catch-recording/audit/audit-event.js'
 
+const LOG_JOURNEY = 'AUDIT'
+const LOG_ENTITY = 'AUDIT-OUTBOX'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 export {
   ensureAuditOutboxIndexes,
   AUDIT_OUTBOX_STATUS
@@ -41,8 +46,8 @@ function reportEnqueueFailure(error, eventId) {
     return
   }
   logError({
-    journey: 'AUDIT',
-    entity: 'AUDIT-OUTBOX',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'reportEnqueueFailure',
     message: 'ENQUEUE-FAILED',
     data: { eventId },
@@ -79,10 +84,10 @@ export async function enqueueAuditEvent(db, event, now = new Date()) {
   try {
     await getAuditOutboxCollection(db).insertOne(toOutboxDocument(event, now))
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'enqueueAuditEvent',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { eventId: event?.eventId }
     })
     return true
@@ -168,19 +173,19 @@ export async function listDueAuditEvents(db, { now, limit }) {
       .limit(limit)
       .toArray()
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listDueAuditEvents',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { limit, count: due.length }
     })
     return due
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listDueAuditEvents',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit },
       error
     })
@@ -203,18 +208,18 @@ export async function markAuditEventsDelivered(db, { eventIds, now }) {
       { $set: { status: AUDIT_OUTBOX_STATUS.DELIVERED, deliveredAt: now } }
     )
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'markAuditEventsDelivered',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { count: eventIds.length }
     })
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'markAuditEventsDelivered',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { count: eventIds.length },
       error
     })
@@ -241,18 +246,18 @@ export async function scheduleAuditEventRetry(
       }
     )
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'scheduleAuditEventRetry',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { eventId, errorCode }
     })
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'scheduleAuditEventRetry',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { eventId },
       error
     })
@@ -287,19 +292,19 @@ export async function readAuditOutboxStats(db, now) {
         : 0
     }
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'readAuditOutboxStats',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: stats
     })
     return stats
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'readAuditOutboxStats',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error

@@ -16,6 +16,11 @@ import {
   unexpectedHistoryPersistenceError
 } from './catch-history-errors.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-HISTORY'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
+
 export {
   ensureCatchHistoryIndexes,
   CATCH_HISTORY_COLLECTION
@@ -114,11 +119,11 @@ export async function appendCatchHistoryEvent(db, input) {
     insertedId = result.insertedId
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: event.catchRecordId,
-      entity: 'CATCH-HISTORY',
+      entity: LOG_ENTITY,
       fn: 'appendCatchHistoryEvent',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { eventType: event.eventType },
       error
     })
@@ -127,11 +132,11 @@ export async function appendCatchHistoryEvent(db, input) {
 
   const appended = mapStoredDocument({ ...document, _id: insertedId })
   logDebug({
-    journey: 'PERSISTENCE',
+    journey: LOG_JOURNEY,
     reference: event.catchRecordId,
-    entity: 'CATCH-HISTORY',
+    entity: LOG_ENTITY,
     fn: 'appendCatchHistoryEvent',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { eventType: event.eventType }
   })
   return appended
@@ -178,11 +183,11 @@ export async function listCatchHistoryEventsForOwner(
       .toArray()
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-HISTORY',
+      entity: LOG_ENTITY,
       fn: 'listCatchHistoryEventsForOwner',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit },
       error
     })
@@ -191,11 +196,11 @@ export async function listCatchHistoryEventsForOwner(
 
   const events = documents.map((document) => mapStoredDocument(document))
   logDebug({
-    journey: 'PERSISTENCE',
+    journey: LOG_JOURNEY,
     reference: catchRecordId,
-    entity: 'CATCH-HISTORY',
+    entity: LOG_ENTITY,
     fn: 'listCatchHistoryEventsForOwner',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { limit, count: events.length }
   })
   return events
@@ -229,11 +234,11 @@ async function readHistoryPage({ collection, filter, sort, page, pageSize }) {
     })
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: filter.catchRecordId,
-      entity: 'CATCH-HISTORY',
+      entity: LOG_ENTITY,
       fn: 'readHistoryPage',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { page, pageSize },
       error
     })
@@ -242,11 +247,11 @@ async function readHistoryPage({ collection, filter, sort, page, pageSize }) {
 
   const events = documents.map((document) => mapStoredDocument(document))
   logDebug({
-    journey: 'PERSISTENCE',
+    journey: LOG_JOURNEY,
     reference: filter.catchRecordId,
-    entity: 'CATCH-HISTORY',
+    entity: LOG_ENTITY,
     fn: 'readHistoryPage',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { page, pageSize, count: events.length, totalItems }
   })
   return { events, totalItems }

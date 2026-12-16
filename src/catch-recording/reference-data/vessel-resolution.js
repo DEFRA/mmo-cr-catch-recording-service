@@ -11,6 +11,16 @@ import { isVesselSelectable } from './active-selection.js'
 import { mapVesselSnapshot } from './snapshot-mappers.js'
 import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
+function trace(log, fn, message, fields) {
+  log({
+    journey: 'REFERENCE-DATA',
+    entity: 'VESSEL-PROFILE',
+    fn,
+    message,
+    ...fields
+  })
+}
+
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0
 }
@@ -84,13 +94,7 @@ export async function resolveVessel({
         snapshot: null
       }
     }
-    logError({
-      journey: 'REFERENCE-DATA',
-      entity: 'VESSEL-PROFILE',
-      fn: 'resolveVessel',
-      message: 'FAILURE',
-      error: cause
-    })
+    trace(logError, 'resolveVessel', 'FAILURE', { error: cause })
     throw cause
   }
 
@@ -115,12 +119,7 @@ export async function resolveVessel({
     })
   )
 
-  logDebug({
-    journey: 'REFERENCE-DATA',
-    entity: 'VESSEL-PROFILE',
-    fn: 'resolveVessel',
-    message: 'SUCCESS'
-  })
+  trace(logDebug, 'resolveVessel', 'SUCCESS')
   return {
     result: createValidResult(),
     snapshot: mapVesselSnapshot(vessel)

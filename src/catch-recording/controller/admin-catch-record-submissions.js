@@ -15,6 +15,11 @@ import {
 } from './admin-catch-record-view.js'
 import { buildSafeFilename } from './retrieve-submission-artifact.js'
 
+const LOG_JOURNEY = 'ADMIN-VIEW'
+const LOG_ENTITY = 'SUBMISSION-ARTIFACT'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * The staff submission-version listing and artifact download use cases (Admin UI Support F-4.1-F-4.5).
  * Framework-neutral and owner-agnostic. Artifacts are the immutable stored objects: nothing is rendered
@@ -114,22 +119,22 @@ export async function listAdminSubmissions({ db, reference }) {
     }
 
     logDebug({
-      journey: 'ADMIN-VIEW',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'SUBMISSION-ARTIFACT',
+      entity: LOG_ENTITY,
       fn: 'listAdminSubmissions',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { count: items.length }
     })
 
     return { items }
   } catch (error) {
     logError({
-      journey: 'ADMIN-VIEW',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'SUBMISSION-ARTIFACT',
+      entity: LOG_ENTITY,
       fn: 'listAdminSubmissions',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error
@@ -196,22 +201,22 @@ export async function retrieveAdminSubmissionArtifact({
     })
 
     logDebug({
-      journey: 'ADMIN-VIEW',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'SUBMISSION-ARTIFACT',
+      entity: LOG_ENTITY,
       fn: 'retrieveAdminSubmissionArtifact',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { submissionNumber, type }
     })
 
     return response
   } catch (error) {
     logError({
-      journey: 'ADMIN-VIEW',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'SUBMISSION-ARTIFACT',
+      entity: LOG_ENTITY,
       fn: 'retrieveAdminSubmissionArtifact',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { submissionNumber },
       error
     })

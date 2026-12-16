@@ -27,6 +27,16 @@ import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { resolveRecordAccess } from './record-access.js'
 
+function trace(log, fn, message, fields) {
+  log({
+    journey: 'DRAFT-REPLACE',
+    entity: 'CATCH-RECORD',
+    fn,
+    message,
+    ...fields
+  })
+}
+
 /**
  * Step 30: the `CatchSubmission`-equivalent complete mobile-replacement use case (`PUT
  * /v1/catch-records/{catchRecordId}`).
@@ -345,23 +355,15 @@ export async function replaceCatchRecord({
       ...(actor ? { actor } : {})
     })
 
-    logInfo({
-      journey: 'DRAFT-REPLACE',
+    trace(logInfo, 'replaceCatchRecord', 'SUCCESS', {
       reference: existing.catchRecordReference ?? catchRecordId,
-      entity: 'CATCH-RECORD',
-      fn: 'replaceCatchRecord',
-      message: 'SUCCESS',
       data: { id: catchRecordId, version: updated?.version }
     })
 
     return buildStandardSaveResponse(updated, null)
   } catch (error) {
-    logError({
-      journey: 'DRAFT-REPLACE',
+    trace(logError, 'replaceCatchRecord', 'FAILURE', {
       reference: catchRecordId,
-      entity: 'CATCH-RECORD',
-      fn: 'replaceCatchRecord',
-      message: 'FAILURE',
       error
     })
     throw error

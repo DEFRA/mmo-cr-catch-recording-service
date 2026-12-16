@@ -25,6 +25,15 @@ import {
   enforceVesselProfileAccess
 } from './vessel-profile-access.js'
 
+const LOG_JOURNEY = 'VESSEL-PROFILE'
+const LOG_ENTITY = 'SKIPPERS'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
+
 /**
  * Step 39: vessel-owned skippers (`GET`/`POST`/`DELETE /v1/vessels/{vesselId}/skippers[/{id}]`).
  *
@@ -86,11 +95,7 @@ export async function listSkippers({
 
     const profile = await findVesselProfile(db, vesselId)
 
-    logDebug({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'listSkippers',
-      message: 'SUCCESS',
+    trace(logDebug, 'listSkippers', SUCCESS, {
       data: { count: profile.skippers?.length }
     })
 
@@ -99,13 +104,7 @@ export async function listSkippers({
       skippers: profile.skippers
     })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'listSkippers',
-      message: 'FAILURE',
-      error
-    })
+    trace(logError, 'listSkippers', FAILURE, { error })
     throw error
   }
 }
@@ -224,11 +223,7 @@ export async function addSkipper({
       })
     }
 
-    logInfo({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'addSkipper',
-      message: 'SUCCESS',
+    trace(logInfo, 'addSkipper', SUCCESS, {
       data: { count: profile.skippers?.length }
     })
 
@@ -237,13 +232,7 @@ export async function addSkipper({
       skippers: profile.skippers
     })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'addSkipper',
-      message: 'FAILURE',
-      error
-    })
+    trace(logError, 'addSkipper', FAILURE, { error })
     throw error
   }
 }
@@ -283,22 +272,9 @@ export async function removeSkipper({
       now: trustedNowIso()
     })
 
-    logInfo({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'removeSkipper',
-      message: 'SUCCESS',
-      data: { skipperId }
-    })
+    trace(logInfo, 'removeSkipper', SUCCESS, { data: { skipperId } })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'SKIPPERS',
-      fn: 'removeSkipper',
-      message: 'FAILURE',
-      data: { skipperId },
-      error
-    })
+    trace(logError, 'removeSkipper', FAILURE, { data: { skipperId }, error })
     throw error
   }
 }

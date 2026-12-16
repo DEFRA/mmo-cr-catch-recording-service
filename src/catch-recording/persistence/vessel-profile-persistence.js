@@ -8,6 +8,11 @@ import {
   unexpectedVesselProfilePersistenceError
 } from './vessel-profile-errors.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'VESSEL-PROFILE'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
+
 export { ensureVesselProfileIndexes } from './vessel-profile-collection.js'
 
 /**
@@ -72,10 +77,10 @@ export async function findVesselProfile(db, vesselId) {
     document = await collection.findOne({ _id: vesselId })
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'VESSEL-PROFILE',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'findVesselProfile',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedVesselProfilePersistenceError(error)
@@ -83,10 +88,10 @@ export async function findVesselProfile(db, vesselId) {
 
   const profile = mapStoredDocument(document, vesselId)
   logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'VESSEL-PROFILE',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'findVesselProfile',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { found: document !== null }
   })
   return profile
@@ -134,10 +139,10 @@ export async function addFavouriteId(
     )
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'VESSEL-PROFILE',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'addFavouriteId',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedVesselProfilePersistenceError(error)
@@ -145,10 +150,10 @@ export async function addFavouriteId(
 
   const profile = mapStoredDocument(document, vesselId)
   logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'VESSEL-PROFILE',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'addFavouriteId',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { field }
   })
   return profile
@@ -188,10 +193,10 @@ export async function removeFavouriteId(
     )
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'VESSEL-PROFILE',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'removeFavouriteId',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedVesselProfilePersistenceError(error)
@@ -199,10 +204,10 @@ export async function removeFavouriteId(
 
   const profile = mapStoredDocument(document, vesselId)
   logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'VESSEL-PROFILE',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'removeFavouriteId',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { field }
   })
   return profile
@@ -344,10 +349,10 @@ export async function addSkipper(
     )
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'VESSEL-PROFILE',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'addSkipper',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error
@@ -355,10 +360,10 @@ export async function addSkipper(
 
   const profile = mapStoredDocument(document, vesselId)
   logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'VESSEL-PROFILE',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'addSkipper',
-    message: 'SUCCESS',
+    message: SUCCESS,
     data: { skippers: profile.skippers?.length }
   })
   return profile
@@ -395,10 +400,10 @@ export async function removeSkipper(
     )
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'VESSEL-PROFILE',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'removeSkipper',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedVesselProfilePersistenceError(error)
@@ -406,10 +411,10 @@ export async function removeSkipper(
 
   const profile = mapStoredDocument(document, vesselId)
   logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'VESSEL-PROFILE',
+    journey: LOG_JOURNEY,
+    entity: LOG_ENTITY,
     fn: 'removeSkipper',
-    message: 'SUCCESS'
+    message: SUCCESS
   })
   return profile
 }

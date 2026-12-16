@@ -21,6 +21,10 @@ import { listCatchNotesForRecords } from '#/catch-recording/persistence/catch-no
 import { validateAdminSearchFilters } from './admin-catch-records.js'
 import { resolveEntrySearchCriteria } from './admin-catch-entries.js'
 
+const LOG_JOURNEY = 'ADMIN-EXPORT'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * The staff CSV export use cases (Admin UI Support F-9). Framework-neutral.
  *
@@ -208,20 +212,20 @@ export async function exportAdminCatchRecords({
     })
 
     logInfo({
-      journey: 'ADMIN-EXPORT',
+      journey: LOG_JOURNEY,
       entity: 'CATCH-RECORDS',
       fn: 'exportAdminCatchRecords',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { maxRows }
     })
 
     return result
   } catch (error) {
     logError({
-      journey: 'ADMIN-EXPORT',
+      journey: LOG_JOURNEY,
       entity: 'CATCH-RECORDS',
       fn: 'exportAdminCatchRecords',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { maxRows },
       error
     })
@@ -283,20 +287,20 @@ export async function exportAdminCatchEntries({
     })
 
     logInfo({
-      journey: 'ADMIN-EXPORT',
+      journey: LOG_JOURNEY,
       entity: 'CATCH-ENTRIES',
       fn: 'exportAdminCatchEntries',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { maxRows, unsatisfiable }
     })
 
     return result
   } catch (error) {
     logError({
-      journey: 'ADMIN-EXPORT',
+      journey: LOG_JOURNEY,
       entity: 'CATCH-ENTRIES',
       fn: 'exportAdminCatchEntries',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { maxRows },
       error
     })

@@ -17,6 +17,11 @@ import {
   buildAdminSort
 } from './catch-admin-query.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * `CatchAdminPersistence`: the read-only, staff-scoped access to Catch Records (Admin UI Support F-3).
  *
@@ -108,19 +113,19 @@ export async function searchSubmittedCatchRecords(
 
     const rows = documents.map(toListRow)
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'searchSubmittedCatchRecords',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { page, pageSize, count: rows.length, totalItems }
     })
     return { rows, totalItems }
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'searchSubmittedCatchRecords',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { page, pageSize },
       error
     })
@@ -156,19 +161,19 @@ export async function hasMoreSubmittedCatchRecordsThan(
       .toArray()
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'hasMoreSubmittedCatchRecordsThan',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { limit, hasMore: probe.length > 0 }
     })
     return probe.length > 0
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'hasMoreSubmittedCatchRecordsThan',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit },
       error
     })
@@ -210,18 +215,18 @@ export async function* streamSubmittedCatchRecords(
       yield toListRow(document)
     }
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'streamSubmittedCatchRecords',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { limit, count: streamed }
     })
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'streamSubmittedCatchRecords',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit, count: streamed },
       error
     })
@@ -250,11 +255,11 @@ export async function findSubmittedCatchRecordByReference(db, { reference }) {
     )
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'findSubmittedCatchRecordByReference',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
@@ -262,11 +267,11 @@ export async function findSubmittedCatchRecordByReference(db, { reference }) {
 
   if (!document) {
     logDebug({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'findSubmittedCatchRecordByReference',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { found: false }
     })
     return null
@@ -275,21 +280,21 @@ export async function findSubmittedCatchRecordByReference(db, { reference }) {
   try {
     const record = toCanonicalRecord(document)
     logDebug({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'findSubmittedCatchRecordByReference',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { found: true, version: record.version }
     })
     return record
   } catch (cause) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference,
-      entity: 'CATCH-RECORD',
+      entity: LOG_ENTITY,
       fn: 'findSubmittedCatchRecordByReference',
-      message: 'FAILURE',
+      message: FAILURE,
       error: cause
     })
     throw malformedDocumentError(cause)

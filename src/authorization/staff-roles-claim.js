@@ -21,6 +21,14 @@ const result = (outcome, roles, receivedRoleCount, rejectedRoleCount) =>
     rejectedRoleCount
   })
 
+function readClaim(claims, claimName) {
+  return claims !== null &&
+    typeof claims === 'object' &&
+    Object.hasOwn(claims, claimName)
+    ? claims[claimName]
+    : undefined
+}
+
 /**
  * Reads the staff caller's plain role ids (no vessel part) from the claims of a fully validated access
  * token. Fails closed: a missing, non-array or oversized claim yields no roles, and every entry that is
@@ -37,12 +45,7 @@ export function extractStaffRoles(claims, claimName) {
     return result(StaffRolesOutcome.NOT_CONFIGURED, [], 0, 0)
   }
 
-  const value =
-    claims !== null &&
-    typeof claims === 'object' &&
-    Object.hasOwn(claims, claimName)
-      ? claims[claimName]
-      : undefined
+  const value = readClaim(claims, claimName)
   if (value === undefined || value === null) {
     return result(StaffRolesOutcome.MISSING, [], 0, 0)
   }

@@ -26,6 +26,16 @@ import {
   isPersistedStatus
 } from '../domain/lifecycle-status.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-RECORD'
+const FAILURE = 'FAILURE'
+const SUCCESS = 'SUCCESS'
+const NOT_FOUND = 'NOT-FOUND'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
+
 /**
  * `CatchPersistence`: the sole Catch Recording owner of Catch Record MongoDB access.
  *
@@ -79,24 +89,16 @@ export async function createCatchRecord(db, catchRecord) {
   try {
     await collection.insertOne(document)
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'createCatchRecord', FAILURE, {
       reference: catchRecord?.catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'createCatchRecord',
-      message: 'FAILURE',
       error
     })
     throw translateInsertError(error)
   }
 
   const created = mapStoredDocument(document)
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'createCatchRecord', SUCCESS, {
     reference: created.catchRecordReference,
-    entity: 'CATCH-RECORD',
-    fn: 'createCatchRecord',
-    message: 'SUCCESS',
     data: { version: created.version }
   })
   return created
@@ -121,24 +123,16 @@ export async function findCatchRecordByIdForOwner(db, { id, ownerUserId }) {
   try {
     document = await collection.findOne({ _id: id, ownerUserId })
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'findCatchRecordByIdForOwner', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'findCatchRecordByIdForOwner',
-      message: 'FAILURE',
       error
     })
     throw unexpectedPersistenceError(error)
   }
 
   const record = document ? mapStoredDocument(document) : null
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'findCatchRecordByIdForOwner', SUCCESS, {
     reference: record?.catchRecordReference ?? id,
-    entity: 'CATCH-RECORD',
-    fn: 'findCatchRecordByIdForOwner',
-    message: 'SUCCESS',
     data: { found: record !== null, version: record?.version }
   })
   return record
@@ -163,24 +157,16 @@ export async function findCatchRecordByReference(db, { catchRecordReference }) {
   try {
     document = await collection.findOne({ catchRecordReference })
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'findCatchRecordByReference', FAILURE, {
       reference: catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'findCatchRecordByReference',
-      message: 'FAILURE',
       error
     })
     throw unexpectedPersistenceError(error)
   }
 
   const record = document ? mapStoredDocument(document) : null
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'findCatchRecordByReference', SUCCESS, {
     reference: catchRecordReference,
-    entity: 'CATCH-RECORD',
-    fn: 'findCatchRecordByReference',
-    message: 'SUCCESS',
     data: { found: record !== null, version: record?.version }
   })
   return record
@@ -205,24 +191,13 @@ export async function findCatchRecordById(db, { id }) {
   try {
     document = await collection.findOne({ _id: id })
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
-      reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'findCatchRecordById',
-      message: 'FAILURE',
-      error
-    })
+    trace(logError, 'findCatchRecordById', FAILURE, { reference: id, error })
     throw unexpectedPersistenceError(error)
   }
 
   const record = document ? mapStoredDocument(document) : null
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'findCatchRecordById', SUCCESS, {
     reference: record?.catchRecordReference ?? id,
-    entity: 'CATCH-RECORD',
-    fn: 'findCatchRecordById',
-    message: 'SUCCESS',
     data: { found: record !== null, version: record?.version }
   })
   return record
@@ -282,12 +257,8 @@ export async function applyAuditMetadataUpdate(
       { returnDocument: 'after' }
     )
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'applyAuditMetadataUpdate', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'applyAuditMetadataUpdate',
-      message: 'FAILURE',
       data: { expectedVersion: matchedVersion },
       error
     })
@@ -296,24 +267,16 @@ export async function applyAuditMetadataUpdate(
 
   if (document) {
     const record = mapStoredDocument(document)
-    logDebug({
-      journey: 'PERSISTENCE',
+    trace(logDebug, 'applyAuditMetadataUpdate', SUCCESS, {
       reference: record.catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'applyAuditMetadataUpdate',
-      message: 'SUCCESS',
       data: { version: record.version }
     })
     return record
   }
 
   const missed = await classifyMutationMiss(collection, { id, ownerUserId })
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'applyAuditMetadataUpdate', NOT_FOUND, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'applyAuditMetadataUpdate',
-    message: 'NOT-FOUND',
     data: { found: false }
   })
   return missed
@@ -348,12 +311,8 @@ async function classifyMutationMiss(collection, { id, ownerUserId }) {
   }
 
   const conflict = versionConflictError()
-  logError({
-    journey: 'PERSISTENCE',
+  trace(logError, 'classifyMutationMiss', FAILURE, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'classifyMutationMiss',
-    message: 'FAILURE',
     error: conflict
   })
   throw conflict
@@ -411,12 +370,8 @@ export async function applySectionUpdate(
       { returnDocument: 'after' }
     )
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'applySectionUpdate', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'applySectionUpdate',
-      message: 'FAILURE',
       data: { expectedVersion: matchedVersion },
       error
     })
@@ -425,12 +380,8 @@ export async function applySectionUpdate(
 
   if (document) {
     const record = mapStoredDocument(document)
-    logDebug({
-      journey: 'PERSISTENCE',
+    trace(logDebug, 'applySectionUpdate', SUCCESS, {
       reference: record.catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'applySectionUpdate',
-      message: 'SUCCESS',
       data: {
         section: Object.keys(changes).find(
           (key) => key !== 'updatedAt' && key !== 'updatedBy'
@@ -445,12 +396,8 @@ export async function applySectionUpdate(
     id,
     ownerUserId
   })
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'applySectionUpdate', NOT_FOUND, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'applySectionUpdate',
-    message: 'NOT-FOUND',
     data: { found: false }
   })
   return missed
@@ -479,24 +426,16 @@ async function classifySectionUpdateMiss(collection, { id, ownerUserId }) {
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
     const error = ineligibleSectionUpdateError()
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'classifySectionUpdateMiss', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'classifySectionUpdateMiss',
-      message: 'FAILURE',
       error
     })
     throw error
   }
 
   const conflict = versionConflictError()
-  logError({
-    journey: 'PERSISTENCE',
+  trace(logError, 'classifySectionUpdateMiss', FAILURE, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'classifySectionUpdateMiss',
-    message: 'FAILURE',
     error: conflict
   })
   throw conflict
@@ -546,11 +485,7 @@ export async function listCatchRecordsByOwner(
       .limit(limit)
       .toArray()
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-RECORD',
-      fn: 'listCatchRecordsByOwner',
-      message: 'FAILURE',
+    trace(logError, 'listCatchRecordsByOwner', FAILURE, {
       data: { limit },
       error
     })
@@ -558,11 +493,7 @@ export async function listCatchRecordsByOwner(
   }
 
   const records = documents.map((document) => mapStoredDocument(document))
-  logDebug({
-    journey: 'PERSISTENCE',
-    entity: 'CATCH-RECORD',
-    fn: 'listCatchRecordsByOwner',
-    message: 'SUCCESS',
+  trace(logDebug, 'listCatchRecordsByOwner', SUCCESS, {
     data: { limit, count: records.length }
   })
   return records
@@ -618,12 +549,8 @@ export async function deleteEligibleDraftForOwner(
       version: matchedVersion
     })
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'deleteEligibleDraftForOwner', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'deleteEligibleDraftForOwner',
-      message: 'FAILURE',
       data: { expectedVersion: matchedVersion },
       error
     })
@@ -632,24 +559,16 @@ export async function deleteEligibleDraftForOwner(
 
   if (document) {
     const record = mapStoredDocument(document)
-    logDebug({
-      journey: 'PERSISTENCE',
+    trace(logDebug, 'deleteEligibleDraftForOwner', SUCCESS, {
       reference: record.catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'deleteEligibleDraftForOwner',
-      message: 'SUCCESS',
       data: { version: record.version }
     })
     return record
   }
 
   const missed = await classifyAbandonmentMiss(collection, { id, ownerUserId })
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'deleteEligibleDraftForOwner', NOT_FOUND, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'deleteEligibleDraftForOwner',
-    message: 'NOT-FOUND',
     data: { found: false }
   })
   return missed
@@ -684,24 +603,16 @@ async function classifyAbandonmentMiss(collection, { id, ownerUserId }) {
 
   if (!isEligibleDraft) {
     const error = ineligibleAbandonmentError()
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'classifyAbandonmentMiss', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'classifyAbandonmentMiss',
-      message: 'FAILURE',
       error
     })
     throw error
   }
 
   const conflict = versionConflictError()
-  logError({
-    journey: 'PERSISTENCE',
+  trace(logError, 'classifyAbandonmentMiss', FAILURE, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'classifyAbandonmentMiss',
-    message: 'FAILURE',
     error: conflict
   })
   throw conflict
@@ -771,12 +682,8 @@ export async function applyCompleteReplacement(
       { returnDocument: 'after' }
     )
   } catch (error) {
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'applyCompleteReplacement', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'applyCompleteReplacement',
-      message: 'FAILURE',
       data: { expectedVersion: matchedVersion },
       error
     })
@@ -785,24 +692,16 @@ export async function applyCompleteReplacement(
 
   if (document) {
     const record = mapStoredDocument(document)
-    logDebug({
-      journey: 'PERSISTENCE',
+    trace(logDebug, 'applyCompleteReplacement', SUCCESS, {
       reference: record.catchRecordReference,
-      entity: 'CATCH-RECORD',
-      fn: 'applyCompleteReplacement',
-      message: 'SUCCESS',
       data: { version: record.version }
     })
     return record
   }
 
   const missed = await classifyReplacementMiss(collection, { id, ownerUserId })
-  logDebug({
-    journey: 'PERSISTENCE',
+  trace(logDebug, 'applyCompleteReplacement', NOT_FOUND, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'applyCompleteReplacement',
-    message: 'NOT-FOUND',
     data: { found: false }
   })
   return missed
@@ -832,24 +731,16 @@ async function classifyReplacementMiss(collection, { id, ownerUserId }) {
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
     const error = ineligibleReplacementError()
-    logError({
-      journey: 'PERSISTENCE',
+    trace(logError, 'classifyReplacementMiss', FAILURE, {
       reference: id,
-      entity: 'CATCH-RECORD',
-      fn: 'classifyReplacementMiss',
-      message: 'FAILURE',
       error
     })
     throw error
   }
 
   const conflict = versionConflictError()
-  logError({
-    journey: 'PERSISTENCE',
+  trace(logError, 'classifyReplacementMiss', FAILURE, {
     reference: id,
-    entity: 'CATCH-RECORD',
-    fn: 'classifyReplacementMiss',
-    message: 'FAILURE',
     error: conflict
   })
   throw conflict

@@ -9,6 +9,11 @@ import {
 } from '#/catch-recording/persistence/audit-outbox-persistence.js'
 import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
+const LOG_JOURNEY = 'AUDIT'
+const LOG_ENTITY = 'AUDIT-OUTBOX'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * Enqueues the audit events that have no history entry: a staff artifact download and a staff CSV export
  * (Admin UI Support F-10.1). Both are no-ops while the outbox is disabled and never throw - an audit
@@ -50,21 +55,21 @@ export async function recordArtifactDownloadAudit({
         )
       : false
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: record?.catchRecordReference ?? catchRecordId,
       fn: 'recordArtifactDownloadAudit',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { enqueued, submissionNumber, artifactType }
     })
     return enqueued
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: catchRecordId,
       fn: 'recordArtifactDownloadAudit',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     return false
@@ -105,19 +110,19 @@ export async function recordDataExportAudit({
       })
     )
     logDebug({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'recordDataExportAudit',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { enqueued, exportKind, rowCount, completed }
     })
     return enqueued
   } catch (error) {
     logError({
-      journey: 'AUDIT',
-      entity: 'AUDIT-OUTBOX',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'recordDataExportAudit',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw error

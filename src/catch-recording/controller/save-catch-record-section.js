@@ -27,6 +27,10 @@ import { resolveSpeciesNotLandedSection } from './resolve-species-not-landed.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { resolveRecordAccess } from './record-access.js'
 
+function trace(log, fn, message, fields) {
+  log({ journey: 'DRAFT-SAVE', entity: 'CATCH-RECORD', fn, message, ...fields })
+}
+
 /**
  * Step 20 (generic section PATCH pipeline) + Step 21 (trip, ports, and pair-fishing section handlers),
  * `PATCH /v1/catch-records/{catchRecordId}`.
@@ -248,6 +252,20 @@ async function resolveSectionValue({
   return normalisedSection
 }
 
+function prepareSection(section, data, businessTimezone) {
+  const normalised = SECTION_NORMALISERS[section](data)
+  const normalisedSection =
+    section === 'trip'
+      ? applyTrustedBusinessDate(normalised, businessTimezone)
+      : normalised
+
+  const validationResult = SECTION_VALIDATORS[section](normalisedSection)
+  if (!validationResult.valid) {
+    throw sectionValidationError(validationResult.issues)
+  }
+  return normalisedSection
+}
+
 /**
  * @param {Object} input
  * @param {import('mongodb').Db} input.db
@@ -285,22 +303,7 @@ export async function saveCatchRecordSection({
       catchRecordId,
       callerSnapshot
     })
-    const normalise = SECTION_NORMALISERS[section]
-    const validate = SECTION_VALIDATORS[section]
-
-    let normalisedSection = normalise(data)
-
-    if (section === 'trip') {
-      normalisedSection = applyTrustedBusinessDate(
-        normalisedSection,
-        businessTimezone
-      )
-    }
-
-    const validationResult = validate(normalisedSection)
-    if (!validationResult.valid) {
-      throw sectionValidationError(validationResult.issues)
-    }
+    const normalisedSection = prepareSection(section, data, businessTimezone)
 
     const sectionValue = await resolveSectionValue({
       db,
@@ -348,23 +351,15 @@ export async function saveCatchRecordSection({
       metadata: { section }
     })
 
-    logInfo({
-      journey: 'DRAFT-SAVE',
+    trace(logInfo, 'saveCatchRecordSection', 'SUCCESS', {
       reference: updated.catchRecordReference ?? catchRecordId,
-      entity: 'CATCH-RECORD',
-      fn: 'saveCatchRecordSection',
-      message: 'SUCCESS',
       data: { id: catchRecordId, section, version: updated.version }
     })
 
     return buildStandardSaveResponse(updated, section)
   } catch (error) {
-    logError({
-      journey: 'DRAFT-SAVE',
+    trace(logError, 'saveCatchRecordSection', 'FAILURE', {
       reference: catchRecordId,
-      entity: 'CATCH-RECORD',
-      fn: 'saveCatchRecordSection',
-      message: 'FAILURE',
       data: { section },
       error
     })

@@ -15,6 +15,11 @@ import {
 } from './persistence-guards.js'
 import { unexpectedPersistenceError } from './catch-persistence-errors.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-ENTRIES'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * `CatchEntriesPersistence`: the derived `catch-entries` read model (Admin UI Support F-8). Two jobs:
  * keep the latest submitted version of one record's entries in step with the record, and serve the staff
@@ -118,20 +123,20 @@ export async function syncCatchEntriesForRecord(db, { recordId, entries }) {
     })
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'syncCatchEntriesForRecord',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { written: entries.length, removed: stale.deletedCount }
     })
 
     return { written: entries.length, removed: stale.deletedCount }
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'syncCatchEntriesForRecord',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
@@ -169,10 +174,10 @@ export async function searchCatchEntries(
     ])
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'searchCatchEntries',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { page, pageSize, count: rows.length, totalItems }
     })
 
@@ -182,10 +187,10 @@ export async function searchCatchEntries(
     }
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'searchCatchEntries',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { page, pageSize },
       error
     })
@@ -215,20 +220,20 @@ export async function hasMoreCatchEntriesThan(db, { criteria, limit }) {
       .toArray()
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'hasMoreCatchEntriesThan',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { limit, hasMore: probe.length > 0 }
     })
 
     return probe.length > 0
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'hasMoreCatchEntriesThan',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit },
       error
     })
@@ -267,18 +272,18 @@ export async function* streamCatchEntries(db, { criteria, sort, limit }) {
       yield Object.freeze({ ...row })
     }
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'streamCatchEntries',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { limit, streamed }
     })
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'streamCatchEntries',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { limit },
       error
     })
@@ -319,10 +324,10 @@ export async function listCatchEntryVocabulary(db, { vocabulary }) {
       .toArray()
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listCatchEntryVocabulary',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { vocabulary, count: groups.length }
     })
 
@@ -332,10 +337,10 @@ export async function listCatchEntryVocabulary(db, { vocabulary }) {
     }))
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listCatchEntryVocabulary',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { vocabulary },
       error
     })
@@ -365,10 +370,10 @@ export async function findSubmittedRecordIdsForSearch(db, { criteria }) {
 
     const tooBroad = documents.length > CATCH_ENTRY_MAX_RESOLVED_VALUES
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'findSubmittedRecordIdsForSearch',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { tooBroad }
     })
     return {
@@ -379,10 +384,10 @@ export async function findSubmittedRecordIdsForSearch(db, { criteria }) {
     }
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-ENTRIES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'findSubmittedRecordIdsForSearch',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)

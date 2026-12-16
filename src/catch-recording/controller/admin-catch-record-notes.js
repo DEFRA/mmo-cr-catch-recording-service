@@ -24,6 +24,15 @@ import { computeRequestFingerprint } from '#/catch-recording/persistence/idempot
 import { ACTOR_KINDS } from '#/catch-recording/domain/record-metadata.js'
 import { validateNoteText } from '#/catch-recording/domain/note-text.js'
 
+const LOG_JOURNEY = 'ADMIN-NOTES'
+const LOG_ENTITY = 'CATCH-NOTES'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
+
 /**
  * The staff trip-notes use cases (Admin UI Support F-7). Notes are immutable, staff-only and live in their
  * own collection; adding one also appends a `NOTE_ADDED` history event. The two writes are not one
@@ -69,12 +78,8 @@ export async function listAdminCatchRecordNotes({
       pageSize
     })
 
-    logDebug({
-      journey: 'ADMIN-NOTES',
+    trace(logDebug, 'listAdminCatchRecordNotes', SUCCESS, {
       reference,
-      entity: 'CATCH-NOTES',
-      fn: 'listAdminCatchRecordNotes',
-      message: 'SUCCESS',
       data: { page, pageSize, totalItems }
     })
 
@@ -86,14 +91,7 @@ export async function listAdminCatchRecordNotes({
       totalPages: Math.ceil(totalItems / pageSize)
     }
   } catch (error) {
-    logError({
-      journey: 'ADMIN-NOTES',
-      reference,
-      entity: 'CATCH-NOTES',
-      fn: 'listAdminCatchRecordNotes',
-      message: 'FAILURE',
-      error
-    })
+    trace(logError, 'listAdminCatchRecordNotes', FAILURE, { reference, error })
     throw error
   }
 }
@@ -123,6 +121,23 @@ async function claimNote({ db, author, catchRecordId, text, idempotencyKey }) {
   }
 
   return { fingerprint, claim }
+}
+
+async function findReplayedNote(db, reference, catchRecordId, claim) {
+  if (claim.outcome !== IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
+    return undefined
+  }
+  const original = await findCatchNoteById(db, {
+    catchRecordId,
+    noteId: claim.result.noteId
+  })
+  if (original) {
+    trace(logInfo, 'addAdminCatchRecordNote', SUCCESS, {
+      reference,
+      data: { noteId: original.id, replay: true }
+    })
+  }
+  return original
 }
 
 /**
@@ -156,22 +171,14 @@ export async function addAdminCatchRecordNote({
         text: noteText,
         idempotencyKey
       })
-      if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
-        const original = await findCatchNoteById(db, {
-          catchRecordId: catchRecord.id,
-          noteId: idempotency.claim.result.noteId
-        })
-        if (original) {
-          logInfo({
-            journey: 'ADMIN-NOTES',
-            reference,
-            entity: 'CATCH-NOTES',
-            fn: 'addAdminCatchRecordNote',
-            message: 'SUCCESS',
-            data: { noteId: original.id, replay: true }
-          })
-          return original
-        }
+      const original = await findReplayedNote(
+        db,
+        reference,
+        catchRecord.id,
+        idempotency.claim
+      )
+      if (original) {
+        return original
       }
     }
 
@@ -209,25 +216,14 @@ export async function addAdminCatchRecordNote({
       })
     }
 
-    logInfo({
-      journey: 'ADMIN-NOTES',
+    trace(logInfo, 'addAdminCatchRecordNote', SUCCESS, {
       reference,
-      entity: 'CATCH-NOTES',
-      fn: 'addAdminCatchRecordNote',
-      message: 'SUCCESS',
       data: { noteId: note.id }
     })
 
     return note
   } catch (error) {
-    logError({
-      journey: 'ADMIN-NOTES',
-      reference,
-      entity: 'CATCH-NOTES',
-      fn: 'addAdminCatchRecordNote',
-      message: 'FAILURE',
-      error
-    })
+    trace(logError, 'addAdminCatchRecordNote', FAILURE, { reference, error })
     throw error
   }
 }

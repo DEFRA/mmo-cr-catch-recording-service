@@ -27,6 +27,15 @@ import {
   enforceVesselProfileAccess
 } from './vessel-profile-access.js'
 
+const LOG_JOURNEY = 'VESSEL-PROFILE'
+const LOG_ENTITY = 'FAVOURITES'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
+
 /**
  * Step 39: vessel-scoped favourite gears/species/ports (`GET`/`POST`/`DELETE
  * /v1/vessels/{vesselId}/favourite-{gears|species|ports}[/{id}]`).
@@ -104,11 +113,7 @@ async function listFavourites({
 
     const profile = await findVesselProfile(db, vesselId)
 
-    logDebug({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'listFavourites',
-      message: 'SUCCESS',
+    trace(logDebug, 'listFavourites', SUCCESS, {
       data: { field, count: profile[field]?.length }
     })
 
@@ -117,14 +122,7 @@ async function listFavourites({
       [field]: profile[field]
     })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'listFavourites',
-      message: 'FAILURE',
-      data: { field },
-      error
-    })
+    trace(logError, 'listFavourites', FAILURE, { data: { field }, error })
     throw error
   }
 }
@@ -183,6 +181,25 @@ async function completeFavouriteAddition({
   })
 }
 
+async function assertValidReference({
+  resolveReference,
+  id,
+  resourceLabel,
+  client,
+  correlationId
+}) {
+  const { result } = await resolveReference({
+    id,
+    path: [resourceLabel],
+    client,
+    correlationId
+  })
+
+  if (!result.valid) {
+    throw invalidFavouriteSelectionError(resourceLabel, result)
+  }
+}
+
 async function addFavourite({
   db,
   referenceDataClient,
@@ -225,16 +242,13 @@ async function addFavourite({
     }
 
     if (!skipReferenceValidation) {
-      const { result } = await resolveReference({
+      await assertValidReference({
+        resolveReference,
         id,
-        path: [resourceLabel],
+        resourceLabel,
         client: referenceDataClient,
         correlationId
       })
-
-      if (!result.valid) {
-        throw invalidFavouriteSelectionError(resourceLabel, result)
-      }
     }
 
     const profile = await addFavouriteId(db, {
@@ -245,10 +259,7 @@ async function addFavourite({
       now: trustedNowIso()
     })
 
-    if (
-      idempotencyKey &&
-      idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED
-    ) {
+    if (idempotency?.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED) {
       await completeFavouriteAddition({
         db,
         ownerUserId,
@@ -259,27 +270,14 @@ async function addFavourite({
       })
     }
 
-    logInfo({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'addFavourite',
-      message: 'SUCCESS',
-      data: { field, id }
-    })
+    trace(logInfo, 'addFavourite', SUCCESS, { data: { field, id } })
 
     return Object.freeze({
       vesselId: profile.vesselId,
       [field]: profile[field]
     })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'addFavourite',
-      message: 'FAILURE',
-      data: { field, id },
-      error
-    })
+    trace(logError, 'addFavourite', FAILURE, { data: { field, id }, error })
     throw error
   }
 }
@@ -312,22 +310,9 @@ async function removeFavourite({
       now: trustedNowIso()
     })
 
-    logInfo({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'removeFavourite',
-      message: 'SUCCESS',
-      data: { field, id }
-    })
+    trace(logInfo, 'removeFavourite', SUCCESS, { data: { field, id } })
   } catch (error) {
-    logError({
-      journey: 'VESSEL-PROFILE',
-      entity: 'FAVOURITES',
-      fn: 'removeFavourite',
-      message: 'FAILURE',
-      data: { field, id },
-      error
-    })
+    trace(logError, 'removeFavourite', FAILURE, { data: { field, id }, error })
     throw error
   }
 }

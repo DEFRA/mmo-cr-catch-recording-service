@@ -13,6 +13,14 @@ import {
 } from '#/catch-recording/domain/record-metadata.js'
 import { findCatchRecordById } from '#/catch-recording/persistence/catch-persistence.js'
 
+const LOG_JOURNEY = 'CATCH-RETRIEVAL'
+const LOG_ENTITY = 'CATCH-RECORD'
+const SUCCESS = 'SUCCESS'
+
+function trace(log, fn, message, fields) {
+  log({ journey: LOG_JOURNEY, entity: LOG_ENTITY, fn, message, ...fields })
+}
+
 /**
  * Who is acting on a catch record and whose record it is (Admin UI Support F-5.1, F-5.2).
  *
@@ -67,12 +75,8 @@ export async function resolveRecordAccess({
     const callerUserId = authenticationContext?.userId
 
     if (authenticationContext?.kind !== ACTOR_KINDS.STAFF) {
-      logDebug({
-        journey: 'CATCH-RETRIEVAL',
+      trace(logDebug, 'resolveRecordAccess', SUCCESS, {
         reference: catchRecordId,
-        entity: 'CATCH-RECORD',
-        fn: 'resolveRecordAccess',
-        message: 'SUCCESS',
         data: { isStaff: false }
       })
       return Object.freeze({
@@ -103,33 +107,21 @@ export async function resolveRecordAccess({
       })
     })
 
-    logDebug({
-      journey: 'CATCH-RETRIEVAL',
+    trace(logDebug, 'resolveRecordAccess', SUCCESS, {
       reference: catchRecord.catchRecordReference ?? catchRecordId,
-      entity: 'CATCH-RECORD',
-      fn: 'resolveRecordAccess',
-      message: 'SUCCESS',
       data: { isStaff: true }
     })
 
     return access
   } catch (error) {
     if (isApplicationError(error)) {
-      logWarn({
-        journey: 'CATCH-RETRIEVAL',
+      trace(logWarn, 'resolveRecordAccess', 'DENIED', {
         reference: catchRecordId,
-        entity: 'CATCH-RECORD',
-        fn: 'resolveRecordAccess',
-        message: 'DENIED',
         data: { code: error.code }
       })
     } else {
-      logError({
-        journey: 'CATCH-RETRIEVAL',
+      trace(logError, 'resolveRecordAccess', 'FAILURE', {
         reference: catchRecordId,
-        entity: 'CATCH-RECORD',
-        fn: 'resolveRecordAccess',
-        message: 'FAILURE',
         error
       })
     }

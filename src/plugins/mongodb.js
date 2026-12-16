@@ -10,6 +10,11 @@ import { ensureCatchIdempotencyIndexes } from '#/catch-recording/persistence/cat
 import { ensureVesselProfileIndexes } from '#/catch-recording/persistence/vessel-profile-persistence.js'
 import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 
+const LOG_JOURNEY = 'SERVICE-LIFECYCLE'
+const LOG_ENTITY = 'MONGODB'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 export const mongoDb = {
   plugin: {
     name: 'mongodb',
@@ -22,8 +27,8 @@ export const mongoDb = {
 
       try {
         logInfo({
-          journey: 'SERVICE-LIFECYCLE',
-          entity: 'MONGODB',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'register',
           message: 'STARTING',
           logger: server.logger
@@ -39,19 +44,19 @@ export const mongoDb = {
         await createIndexes(db)
 
         logInfo({
-          journey: 'SERVICE-LIFECYCLE',
-          entity: 'MONGODB',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'register',
-          message: 'SUCCESS',
+          message: SUCCESS,
           data: { databaseName },
           logger: server.logger
         })
       } catch (error) {
         logError({
-          journey: 'SERVICE-LIFECYCLE',
-          entity: 'MONGODB',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'register',
-          message: 'FAILURE',
+          message: FAILURE,
           error,
           logger: server.logger
         })
@@ -68,18 +73,18 @@ export const mongoDb = {
         try {
           await client.close(true)
           logInfo({
-            journey: 'SERVICE-LIFECYCLE',
-            entity: 'MONGODB',
+            journey: LOG_JOURNEY,
+            entity: LOG_ENTITY,
             fn: 'onStop',
-            message: 'SUCCESS',
+            message: SUCCESS,
             logger: server.logger
           })
         } catch (error) {
           logError({
-            journey: 'SERVICE-LIFECYCLE',
-            entity: 'MONGODB',
+            journey: LOG_JOURNEY,
+            entity: LOG_ENTITY,
             fn: 'onStop',
-            message: 'FAILURE',
+            message: FAILURE,
             error,
             logger: server.logger
           })

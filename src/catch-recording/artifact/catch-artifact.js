@@ -5,6 +5,11 @@ import {
 } from './artifact-keys.js'
 import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
+const LOG_JOURNEY = 'ARTIFACT'
+const LOG_ENTITY = 'SUBMISSION-ARTIFACT'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * `CatchArtifact`: the framework-neutral port over immutable submission-artifact storage. Depends only
  * on a small injected `store` interface (`{ commitArtifact, retrieveArtifact }`, built by
@@ -68,21 +73,21 @@ export async function storeSubmissionArtifacts(
       )
     ])
     logDebug({
-      journey: 'ARTIFACT',
-      entity: 'SUBMISSION-ARTIFACT',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: catchRecordId,
       fn: 'storeSubmissionArtifacts',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { submissionNumber, artifacts: metadata.length }
     })
     return metadata
   } catch (error) {
     logError({
-      journey: 'ARTIFACT',
-      entity: 'SUBMISSION-ARTIFACT',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: catchRecordId,
       fn: 'storeSubmissionArtifacts',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { submissionNumber },
       error
     })
@@ -117,21 +122,21 @@ export async function retrieveCommittedArtifact(
   try {
     const artifact = await store.retrieveArtifact(key)
     logDebug({
-      journey: 'ARTIFACT',
-      entity: 'SUBMISSION-ARTIFACT',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: catchRecordId,
       fn: 'retrieveCommittedArtifact',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { submissionNumber, type }
     })
     return artifact
   } catch (error) {
     logError({
-      journey: 'ARTIFACT',
-      entity: 'SUBMISSION-ARTIFACT',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       reference: catchRecordId,
       fn: 'retrieveCommittedArtifact',
-      message: 'FAILURE',
+      message: FAILURE,
       data: { submissionNumber, type },
       error
     })

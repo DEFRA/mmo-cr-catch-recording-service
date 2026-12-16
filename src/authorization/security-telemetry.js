@@ -220,19 +220,21 @@ function buildMessage(safe) {
   const [journey, entity, fn] =
     CACHE_EVENT_PREFIXES[prefix]?.log ?? definition?.log ?? FALLBACK_LOG
 
-  let message = 'EVENT'
+  let message
   if (definition?.message) {
     message = definition.message
   } else if (prefix) {
     message = safe.event.slice(prefix.length).toUpperCase()
   } else if (typeof safe.outcome === 'string') {
     message = safe.outcome.toUpperCase()
+  } else {
+    message = 'EVENT'
   }
 
   const data = {}
   for (const [name, value] of Object.entries(safe)) {
     if (!NON_DATA_FIELDS.has(name)) {
-      data[name] = name === 'durationMs' ? Math.round(value) : value
+      data[name] = name === 'durationMs' ? Math.round(Number(value)) : value
     }
   }
 

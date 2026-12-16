@@ -17,6 +17,11 @@ import {
   artifactRetrievalFailedError
 } from './artifact-errors.js'
 
+const LOG_JOURNEY = 'ARTIFACT'
+const LOG_ENTITY = 'SUBMISSION-ARTIFACT'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 /**
  * The one approved S3-compatible storage adapter. The only file in this module that imports the AWS
  * SDK - `catch-artifact.js` (the framework-neutral `CatchArtifact` port) depends only on the small
@@ -194,10 +199,10 @@ export function buildS3CatchArtifactStore({ client, bucketName }) {
           contentType
         })
         logDebug({
-          journey: 'ARTIFACT',
-          entity: 'SUBMISSION-ARTIFACT',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'commitArtifact',
-          message: 'SUCCESS',
+          message: SUCCESS,
           data: {
             key,
             contentLength: result.contentLength,
@@ -207,10 +212,10 @@ export function buildS3CatchArtifactStore({ client, bucketName }) {
         return result
       } catch (error) {
         logError({
-          journey: 'ARTIFACT',
-          entity: 'SUBMISSION-ARTIFACT',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'commitArtifact',
-          message: 'FAILURE',
+          message: FAILURE,
           data: { key },
           error
         })
@@ -221,19 +226,19 @@ export function buildS3CatchArtifactStore({ client, bucketName }) {
       try {
         const result = await retrieveArtifactFromS3({ client, bucketName, key })
         logDebug({
-          journey: 'ARTIFACT',
-          entity: 'SUBMISSION-ARTIFACT',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'retrieveArtifact',
-          message: 'SUCCESS',
+          message: SUCCESS,
           data: { key, contentLength: result.contentLength }
         })
         return result
       } catch (error) {
         logError({
-          journey: 'ARTIFACT',
-          entity: 'SUBMISSION-ARTIFACT',
+          journey: LOG_JOURNEY,
+          entity: LOG_ENTITY,
           fn: 'retrieveArtifact',
-          message: 'FAILURE',
+          message: FAILURE,
           data: { key },
           error
         })

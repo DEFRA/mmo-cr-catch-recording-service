@@ -5,6 +5,11 @@ import { assertPlainString } from './persistence-guards.js'
 import { unexpectedPersistenceError } from './catch-persistence-errors.js'
 import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
+const LOG_JOURNEY = 'PERSISTENCE'
+const LOG_ENTITY = 'CATCH-NOTES'
+const SUCCESS = 'SUCCESS'
+const FAILURE = 'FAILURE'
+
 export { ensureCatchNoteIndexes } from './catch-notes-collection.js'
 
 /**
@@ -111,21 +116,21 @@ export async function appendCatchNote(
 
     const note = toNote(document)
     logDebug({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'appendCatchNote',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { sequence: document.sequence }
     })
     return note
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'appendCatchNote',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
@@ -149,21 +154,21 @@ export async function findCatchNoteById(db, { catchRecordId, noteId }) {
 
     const note = document ? toNote({ ...document }) : null
     logDebug({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'findCatchNoteById',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { found: note !== null }
     })
     return note
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'findCatchNoteById',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
@@ -200,21 +205,21 @@ export async function listCatchNotesPage(
 
     const notes = documents.map(toNote)
     logDebug({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'listCatchNotesPage',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { page, pageSize, count: notes.length, totalItems }
     })
     return { notes, totalItems }
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
+      journey: LOG_JOURNEY,
       reference: catchRecordId,
-      entity: 'CATCH-NOTES',
+      entity: LOG_ENTITY,
       fn: 'listCatchNotesPage',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
@@ -264,19 +269,19 @@ export async function listCatchNotesForRecords(db, { catchRecordIds }) {
     }
 
     logDebug({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-NOTES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listCatchNotesForRecords',
-      message: 'SUCCESS',
+      message: SUCCESS,
       data: { records: catchRecordIds.length, count: documents.length }
     })
     return notesByRecord
   } catch (error) {
     logError({
-      journey: 'PERSISTENCE',
-      entity: 'CATCH-NOTES',
+      journey: LOG_JOURNEY,
+      entity: LOG_ENTITY,
       fn: 'listCatchNotesForRecords',
-      message: 'FAILURE',
+      message: FAILURE,
       error
     })
     throw unexpectedPersistenceError(error)
