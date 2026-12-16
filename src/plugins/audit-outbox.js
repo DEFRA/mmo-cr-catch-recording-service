@@ -1,6 +1,7 @@
 import { configureAuditOutbox } from '#/catch-recording/persistence/audit-outbox-persistence.js'
 import { createAuditDeliveryClient } from '#/catch-recording/audit/audit-delivery-client.js'
 import { runAuditRelayCycle } from '#/catch-recording/audit/audit-relay.js'
+import { logInfo, logWarn } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * Switches audit emission on (`AUDIT_OUTBOX_ENABLED`) and runs the outbox relay (Admin UI Support F-10).
@@ -22,7 +23,14 @@ export const auditOutbox = {
       })
 
       if (!audit.outboxEnabled) {
-        server.logger.info('Audit outbox disabled: no audit events are emitted')
+        logInfo({
+          journey: 'SERVICE-LIFECYCLE',
+          entity: 'AUDIT-OUTBOX',
+          fn: 'register',
+          message: 'DISABLED',
+          data: 'audit outbox disabled: no audit events are emitted',
+          logger: server.logger
+        })
         return
       }
 
@@ -33,9 +41,14 @@ export const auditOutbox = {
         fetchFn
       })
       if (!client.available) {
-        server.logger.warn(
-          'Audit outbox enabled but the User Profile Service URL or token is not set: audit events are queued, none are delivered'
-        )
+        logWarn({
+          journey: 'SERVICE-LIFECYCLE',
+          entity: 'AUDIT-OUTBOX',
+          fn: 'register',
+          message: 'DELIVERY-OFF',
+          data: 'audit outbox enabled but the User Profile Service URL or token is not set: audit events are queued, none are delivered',
+          logger: server.logger
+        })
       }
 
       let running = false

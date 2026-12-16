@@ -83,6 +83,10 @@ class RoleDefinitionsCache {
     safeLog(this.#logger, 'warn', { event, ...fields }, event)
   }
 
+  #error(event, fields) {
+    safeLog(this.#logger, 'error', { event, ...fields }, event)
+  }
+
   #stateOf(held) {
     if (!held) {
       return SnapshotState.ABSENT
@@ -138,7 +142,7 @@ class RoleDefinitionsCache {
       })
       return result
     } catch {
-      this.#warn('role-definitions-cache.unexpected-error', { correlationId })
+      this.#error('role-definitions-cache.unexpected-error', { correlationId })
       return Object.freeze({
         ok: false,
         source: 'cache',

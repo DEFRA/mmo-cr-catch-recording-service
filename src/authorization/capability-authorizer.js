@@ -382,8 +382,12 @@ function logDecision(logger, decision, correlationId, durationMs) {
     correlationId,
     durationMs
   }
-  const level =
-    decision.outcome === AuthorizationOutcome.UNAVAILABLE ? 'warn' : 'debug'
+  let level = 'debug'
+  if (decision.reason === UnavailableReason.INTERNAL_FAILURE) {
+    level = 'error'
+  } else if (decision.outcome !== AuthorizationOutcome.ALLOWED) {
+    level = 'warn'
+  }
   safeLog(logger, level, entry, DECISION_EVENT)
 }
 

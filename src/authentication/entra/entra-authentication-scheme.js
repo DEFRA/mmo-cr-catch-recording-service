@@ -1,4 +1,3 @@
-import { safeLog } from '#/common/helpers/logging/safe-log.js'
 import { getTraceId } from '@defra/hapi-tracing'
 
 import { tokenFailureCategory } from '#/authorization/security-telemetry.js'
@@ -39,7 +38,7 @@ const STAFF_ROLES_LOG_LEVELS = Object.freeze({
  *
  * @param {import('@hapi/hapi').Server} _server
  * @param {{ validator: { validate: Function }, userIdClaim: string | null, staffRolesClaim?: string,
- *   telemetry?: { info: Function, warn: Function, debug: Function }, now?: () => number }} options
+ *   telemetry?: { info: Function, warn: Function, debug: Function, error: Function }, now?: () => number }} options
  */
 export function entraAuthenticationScheme(_server, options) {
   const {
@@ -50,10 +49,9 @@ export function entraAuthenticationScheme(_server, options) {
     now = () => performance.now()
   } = options
 
-  const report = (startedAt, outcome, reason, source, detail = reason) => {
+  const report = (startedAt, outcome, reason, source) => {
     try {
       const durationMs = now() - startedAt
-      const message = `Authentication ${outcome}: ${detail} (${Math.round(durationMs)}ms)`
       const fields = {
         event: TOKEN_VALIDATION_EVENT,
         outcome,
@@ -62,12 +60,14 @@ export function entraAuthenticationScheme(_server, options) {
         durationMs
       }
       if (outcome === 'success') {
-        telemetry?.debug(fields, message)
-      } else if (source === 'dependency' || source === 'internal') {
-        telemetry?.warn(fields, message)
+        telemetry?.debug(fields)
+      } else if (source === 'internal') {
+        telemetry?.error(fields)
+      } else if (source === 'dependency') {
+        telemetry?.warn(fields)
       } else {
         // Expected credential failures are not errors and are logged below warning to limit flooding
-        telemetry?.info(fields, message)
+        telemetry?.info(fields)
       }
     } catch {
       // telemetry is never allowed to alter the authentication outcome
@@ -75,12 +75,6 @@ export function entraAuthenticationScheme(_server, options) {
   }
 
   const readStaffRoles = (claims) => {
-    safeLog(
-      telemetry,
-      'debug',
-      { event: STAFF_ROLES_EVENT, correlationId: getTraceId() },
-      'Extracting staff roles from the access token'
-    )
     const extraction = extractStaffRoles(claims, staffRolesClaim)
     const fields = {
       event: STAFF_ROLES_EVENT,
@@ -91,32 +85,23 @@ export function entraAuthenticationScheme(_server, options) {
       rejectedRoleCount: extraction.rejectedRoleCount,
       correlationId: getTraceId()
     }
-    const message = `Staff roles ${extraction.outcome}: ${extraction.roles.length} accepted, ${extraction.rejectedRoleCount} rejected of ${extraction.receivedRoleCount} received`
     const level = STAFF_ROLES_LOG_LEVELS[extraction.outcome] ?? 'warn'
-    safeLog(telemetry, level, fields, message)
+    try {
+      telemetry?.[level]?.(fields)
+    } catch {
+      // telemetry is never allowed to alter the authentication outcome
+    }
     return extraction.roles
   }
 
   const reject = (h, startedAt, reason, source) => {
-    report(
-      startedAt,
-      'failure',
-      tokenFailureCategory(reason),
-      source,
-      reason.toLowerCase().replaceAll('_', '-')
-    )
+    report(startedAt, 'failure', tokenFailureCategory(reason), source)
     return h.unauthenticated(entraAuthenticationError(reason))
   }
 
   return {
     authenticate: async (request, h) => {
       const startedAt = now()
-      safeLog(
-        telemetry,
-        'debug',
-        { event: TOKEN_VALIDATION_EVENT, correlationId: getTraceId() },
-        'Authentication flow started'
-      )
       const validation = await validator.validate(request.headers.authorization)
       if (!validation.ok) {
         return reject(h, startedAt, validation.reason, validation.source)

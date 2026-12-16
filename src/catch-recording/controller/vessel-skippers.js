@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import {
+  logDebug,
+  logError,
+  logInfo
+} from '#/common/helpers/logging/trace-log.js'
+
+import {
   findVesselProfile,
   addSkipper as persistAddSkipper,
   removeSkipper as persistRemoveSkipper
@@ -69,20 +75,39 @@ export async function listSkippers({
   vesselId,
   correlationId
 }) {
-  requireVesselId(vesselId)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
+  try {
+    requireVesselId(vesselId)
+    await enforceVesselProfileAccess({
+      vesselId,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
 
-  const profile = await findVesselProfile(db, vesselId)
+    const profile = await findVesselProfile(db, vesselId)
 
-  return Object.freeze({
-    vesselId: profile.vesselId,
-    skippers: profile.skippers
-  })
+    logDebug({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'listSkippers',
+      message: 'SUCCESS',
+      data: { count: profile.skippers?.length }
+    })
+
+    return Object.freeze({
+      vesselId: profile.vesselId,
+      skippers: profile.skippers
+    })
+  } catch (error) {
+    logError({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'listSkippers',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }
 
 async function claimSkipperAddition({
@@ -149,59 +174,78 @@ export async function addSkipper({
   idempotencyKey,
   correlationId
 }) {
-  requireVesselId(vesselId)
-  requireSkipperName(name)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
-
-  const ownerUserId = authenticationContext?.userId
-
-  let idempotency
-  if (idempotencyKey) {
-    idempotency = await claimSkipperAddition({
-      db,
-      ownerUserId,
+  try {
+    requireVesselId(vesselId)
+    requireSkipperName(name)
+    await enforceVesselProfileAccess({
       vesselId,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
+
+    const ownerUserId = authenticationContext?.userId
+
+    let idempotency
+    if (idempotencyKey) {
+      idempotency = await claimSkipperAddition({
+        db,
+        ownerUserId,
+        vesselId,
+        name,
+        phoneNumber,
+        email,
+        idempotencyKey
+      })
+    }
+
+    const profile = await persistAddSkipper(db, {
+      vesselId,
+      skipperId: randomUUID(),
       name,
-      phoneNumber,
-      email,
-      idempotencyKey
+      phoneNumber: phoneNumber ?? null,
+      email: email ?? null,
+      actorUserId: ownerUserId,
+      now: trustedNowIso()
     })
-  }
 
-  const profile = await persistAddSkipper(db, {
-    vesselId,
-    skipperId: randomUUID(),
-    name,
-    phoneNumber: phoneNumber ?? null,
-    email: email ?? null,
-    actorUserId: ownerUserId,
-    now: trustedNowIso()
-  })
+    if (
+      idempotencyKey &&
+      idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED
+    ) {
+      await completeIdempotencyClaim(db, {
+        ownerUserId,
+        operationScope: IDEMPOTENCY_OPERATION_SCOPES.ADD_SKIPPER,
+        idempotencyKey,
+        resourceId: vesselId,
+        fingerprint: idempotency.fingerprint,
+        result: { vesselId },
+        allowedResultFields: ['vesselId']
+      })
+    }
 
-  if (
-    idempotencyKey &&
-    idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED
-  ) {
-    await completeIdempotencyClaim(db, {
-      ownerUserId,
-      operationScope: IDEMPOTENCY_OPERATION_SCOPES.ADD_SKIPPER,
-      idempotencyKey,
-      resourceId: vesselId,
-      fingerprint: idempotency.fingerprint,
-      result: { vesselId },
-      allowedResultFields: ['vesselId']
+    logInfo({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'addSkipper',
+      message: 'SUCCESS',
+      data: { count: profile.skippers?.length }
     })
-  }
 
-  return Object.freeze({
-    vesselId: profile.vesselId,
-    skippers: profile.skippers
-  })
+    return Object.freeze({
+      vesselId: profile.vesselId,
+      skippers: profile.skippers
+    })
+  } catch (error) {
+    logError({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'addSkipper',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }
 
 /**
@@ -222,19 +266,39 @@ export async function removeSkipper({
   skipperId,
   correlationId
 }) {
-  requireVesselId(vesselId)
-  requireSkipperId(skipperId)
-  await enforceVesselProfileAccess({
-    vesselId,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
+  try {
+    requireVesselId(vesselId)
+    requireSkipperId(skipperId)
+    await enforceVesselProfileAccess({
+      vesselId,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
 
-  await persistRemoveSkipper(db, {
-    vesselId,
-    skipperId,
-    actorUserId: authenticationContext?.userId,
-    now: trustedNowIso()
-  })
+    await persistRemoveSkipper(db, {
+      vesselId,
+      skipperId,
+      actorUserId: authenticationContext?.userId,
+      now: trustedNowIso()
+    })
+
+    logInfo({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'removeSkipper',
+      message: 'SUCCESS',
+      data: { skipperId }
+    })
+  } catch (error) {
+    logError({
+      journey: 'VESSEL-PROFILE',
+      entity: 'SKIPPERS',
+      fn: 'removeSkipper',
+      message: 'FAILURE',
+      data: { skipperId },
+      error
+    })
+    throw error
+  }
 }

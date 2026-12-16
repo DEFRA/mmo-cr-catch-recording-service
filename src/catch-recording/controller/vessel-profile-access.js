@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { enforcePolicyOutcome } from '../security/policy-errors.js'
 import { decideVesselProfileAccess } from '../security/vessel-profile-policy.js'
 
@@ -37,15 +38,32 @@ export async function enforceVesselProfileAccess({
   authenticationContext,
   correlationId
 }) {
-  const accessibleVesselIds = await referenceDataClient.listAccessibleVesselIds(
-    { correlationId }
-  )
+  try {
+    const accessibleVesselIds =
+      await referenceDataClient.listAccessibleVesselIds({ correlationId })
 
-  enforcePolicyOutcome(
-    decideVesselProfileAccess({
-      authenticationContext,
-      vesselId,
-      accessibleVesselIds
+    enforcePolicyOutcome(
+      decideVesselProfileAccess({
+        authenticationContext,
+        vesselId,
+        accessibleVesselIds
+      })
+    )
+
+    logDebug({
+      journey: 'VESSEL-PROFILE',
+      entity: 'FAVOURITES',
+      fn: 'enforceVesselProfileAccess',
+      message: 'SUCCESS'
     })
-  )
+  } catch (error) {
+    logError({
+      journey: 'VESSEL-PROFILE',
+      entity: 'FAVOURITES',
+      fn: 'enforceVesselProfileAccess',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }

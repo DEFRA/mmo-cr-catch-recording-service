@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   ARTIFACT_TYPES,
   contentTypeForArtifactType,
@@ -95,23 +96,44 @@ async function findSubmittedOrThrow(db, reference) {
  * @throws {ApplicationError} `CATCH_RECORD_NOT_FOUND` for an unknown or never-submitted record
  */
 export async function listAdminSubmissions({ db, reference }) {
-  const catchRecord = await findSubmittedOrThrow(db, reference)
-  const entries = new Map(
-    (catchRecord.submissions ?? []).map((entry) => [entry.number, entry])
-  )
-
-  const items = []
-  for (
-    let number = catchRecord.numberOfSubmissions;
-    number >= ORIGINAL_SUBMISSION_NUMBER;
-    number--
-  ) {
-    items.push(
-      toAdminSubmission({ number, entry: entries.get(number), catchRecord })
+  try {
+    const catchRecord = await findSubmittedOrThrow(db, reference)
+    const entries = new Map(
+      (catchRecord.submissions ?? []).map((entry) => [entry.number, entry])
     )
-  }
 
-  return { items }
+    const items = []
+    for (
+      let number = catchRecord.numberOfSubmissions;
+      number >= ORIGINAL_SUBMISSION_NUMBER;
+      number--
+    ) {
+      items.push(
+        toAdminSubmission({ number, entry: entries.get(number), catchRecord })
+      )
+    }
+
+    logDebug({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'listAdminSubmissions',
+      message: 'SUCCESS',
+      data: { count: items.length }
+    })
+
+    return { items }
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'listAdminSubmissions',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }
 
 /**
@@ -132,43 +154,67 @@ export async function retrieveAdminSubmissionArtifact({
   submissionNumber,
   artifactType
 }) {
-  const type = resolvePublicArtifactType(artifactType)
-  if (!type) {
-    throw unsupportedArtifactTypeError()
-  }
-
-  const catchRecord = await findSubmittedOrThrow(db, reference)
-  if (
-    submissionNumber > catchRecord.numberOfSubmissions ||
-    !hasArtifact(catchRecord.artifacts ?? [], submissionNumber, type)
-  ) {
-    throw artifactNotAvailableError()
-  }
-
-  let body
   try {
-    ;({ body } = await retrieveCommittedArtifact(catchArtifactStore, {
-      catchRecordId: catchRecord.id,
-      submissionNumber,
-      type
-    }))
-  } catch (error) {
-    // Metadata says committed but the object is gone: a missing artifact, not a server fault
-    if (error?.code === 'CATCH_ARTIFACT_NOT_FOUND') {
+    const type = resolvePublicArtifactType(artifactType)
+    if (!type) {
+      throw unsupportedArtifactTypeError()
+    }
+
+    const catchRecord = await findSubmittedOrThrow(db, reference)
+    if (
+      submissionNumber > catchRecord.numberOfSubmissions ||
+      !hasArtifact(catchRecord.artifacts ?? [], submissionNumber, type)
+    ) {
       throw artifactNotAvailableError()
     }
+
+    let body
+    try {
+      ;({ body } = await retrieveCommittedArtifact(catchArtifactStore, {
+        catchRecordId: catchRecord.id,
+        submissionNumber,
+        type
+      }))
+    } catch (error) {
+      // Metadata says committed but the object is gone: a missing artifact, not a server fault
+      if (error?.code === 'CATCH_ARTIFACT_NOT_FOUND') {
+        throw artifactNotAvailableError()
+      }
+      throw error
+    }
+
+    const response = Object.freeze({
+      body,
+      contentType: contentTypeForArtifactType(type),
+      contentLength: body.length,
+      filename: buildSafeFilename({
+        catchRecordReference: catchRecord.catchRecordReference,
+        submissionNumber,
+        type
+      }),
+      catchRecordId: catchRecord.id
+    })
+
+    logDebug({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'retrieveAdminSubmissionArtifact',
+      message: 'SUCCESS',
+      data: { submissionNumber, type }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'SUBMISSION-ARTIFACT',
+      fn: 'retrieveAdminSubmissionArtifact',
+      message: 'FAILURE',
+      data: { submissionNumber },
+      error
+    })
     throw error
   }
-
-  return Object.freeze({
-    body,
-    contentType: contentTypeForArtifactType(type),
-    contentLength: body.length,
-    filename: buildSafeFilename({
-      catchRecordReference: catchRecord.catchRecordReference,
-      submissionNumber,
-      type
-    }),
-    catchRecordId: catchRecord.id
-  })
 }

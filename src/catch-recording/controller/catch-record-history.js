@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import { deriveDisplayStatus } from '#/catch-recording/domain/display-status.js'
 import { findCatchRecordByIdForOwner } from '#/catch-recording/persistence/catch-persistence.js'
@@ -122,33 +123,56 @@ export async function getCatchRecordHistory({
   page,
   pageSize
 }) {
-  const ownerUserId = authenticationContext?.userId
+  try {
+    const ownerUserId = authenticationContext?.userId
 
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
 
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    const { events, pagination } = await readEvents(db, {
+      catchRecordId,
+      ownerUserId,
+      limit,
+      page,
+      pageSize
+    })
+
+    const response = Object.freeze({
+      catchRecordId: catchRecord.id,
+      status: catchRecord.status,
+      displayStatus: deriveDisplayStatus(catchRecord),
+      version: catchRecord.version,
+      hasUnsubmittedChanges: catchRecord.hasUnsubmittedChanges,
+      numberOfSubmissions: catchRecord.numberOfSubmissions,
+      events: Object.freeze(events.map(buildPublicHistoryEvent)),
+      ...(pagination ? { pagination } : {})
+    })
+
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'CATCH-HISTORY',
+      fn: 'getCatchRecordHistory',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, eventCount: events.length }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecordId,
+      entity: 'CATCH-HISTORY',
+      fn: 'getCatchRecordHistory',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
-
-  const { events, pagination } = await readEvents(db, {
-    catchRecordId,
-    ownerUserId,
-    limit,
-    page,
-    pageSize
-  })
-
-  return Object.freeze({
-    catchRecordId: catchRecord.id,
-    status: catchRecord.status,
-    displayStatus: deriveDisplayStatus(catchRecord),
-    version: catchRecord.version,
-    hasUnsubmittedChanges: catchRecord.hasUnsubmittedChanges,
-    numberOfSubmissions: catchRecord.numberOfSubmissions,
-    events: Object.freeze(events.map(buildPublicHistoryEvent)),
-    ...(pagination ? { pagination } : {})
-  })
 }

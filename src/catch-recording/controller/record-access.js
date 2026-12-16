@@ -1,4 +1,12 @@
-import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import {
+  ApplicationError,
+  isApplicationError
+} from '#/common/helpers/errors/application-error.js'
+import {
+  logDebug,
+  logError,
+  logWarn
+} from '#/common/helpers/logging/trace-log.js'
 import {
   ACTOR_KINDS,
   buildCallerActor
@@ -55,34 +63,76 @@ export async function resolveRecordAccess({
   catchRecordId,
   callerSnapshot
 }) {
-  const callerUserId = authenticationContext?.userId
+  try {
+    const callerUserId = authenticationContext?.userId
 
-  if (authenticationContext?.kind !== ACTOR_KINDS.STAFF) {
-    return Object.freeze({
-      ownerUserId: callerUserId,
+    if (authenticationContext?.kind !== ACTOR_KINDS.STAFF) {
+      logDebug({
+        journey: 'CATCH-RETRIEVAL',
+        reference: catchRecordId,
+        entity: 'CATCH-RECORD',
+        fn: 'resolveRecordAccess',
+        message: 'SUCCESS',
+        data: { isStaff: false }
+      })
+      return Object.freeze({
+        ownerUserId: callerUserId,
+        callerUserId,
+        isStaff: false,
+        actor: undefined
+      })
+    }
+
+    const catchRecord = await findCatchRecordById(db, { id: catchRecordId })
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    if (!(catchRecord.numberOfSubmissions > 0)) {
+      throw adminActionNotPermittedError()
+    }
+
+    const access = Object.freeze({
+      ownerUserId: catchRecord.ownerUserId,
       callerUserId,
-      isStaff: false,
-      actor: undefined
+      isStaff: true,
+      actor: buildCallerActor({
+        authenticationContext,
+        callerSnapshot,
+        vesselId: catchRecord.vessel?.id
+      })
     })
-  }
 
-  const catchRecord = await findCatchRecordById(db, { id: catchRecordId })
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
-  }
-
-  if (!(catchRecord.numberOfSubmissions > 0)) {
-    throw adminActionNotPermittedError()
-  }
-
-  return Object.freeze({
-    ownerUserId: catchRecord.ownerUserId,
-    callerUserId,
-    isStaff: true,
-    actor: buildCallerActor({
-      authenticationContext,
-      callerSnapshot,
-      vesselId: catchRecord.vessel?.id
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'resolveRecordAccess',
+      message: 'SUCCESS',
+      data: { isStaff: true }
     })
-  })
+
+    return access
+  } catch (error) {
+    if (isApplicationError(error)) {
+      logWarn({
+        journey: 'CATCH-RETRIEVAL',
+        reference: catchRecordId,
+        entity: 'CATCH-RECORD',
+        fn: 'resolveRecordAccess',
+        message: 'DENIED',
+        data: { code: error.code }
+      })
+    } else {
+      logError({
+        journey: 'CATCH-RETRIEVAL',
+        reference: catchRecordId,
+        entity: 'CATCH-RECORD',
+        fn: 'resolveRecordAccess',
+        message: 'FAILURE',
+        error
+      })
+    }
+    throw error
+  }
 }

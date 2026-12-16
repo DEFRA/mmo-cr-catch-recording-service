@@ -3,6 +3,7 @@ import {
   buildArtifactKey,
   contentTypeForArtifactType
 } from './artifact-keys.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * `CatchArtifact`: the framework-neutral port over immutable submission-artifact storage. Depends only
@@ -42,29 +43,51 @@ export async function storeSubmissionArtifacts(
   // Sequential, not parallel: a JSON-snapshot write failure must never leave an orphaned PDF write (or
   // vice versa) racing against it - deterministic recovery (Step 34) relies on each artifact's own
   // commit outcome being independently observable in a fixed order.
-  const jsonResult = await store.commitArtifact({
-    key: jsonKey,
-    body: jsonBody,
-    contentType: contentTypeForArtifactType(ARTIFACT_TYPES.JSON_SNAPSHOT)
-  })
-  const pdfResult = await store.commitArtifact({
-    key: pdfKey,
-    body: pdfBody,
-    contentType: contentTypeForArtifactType(ARTIFACT_TYPES.PDF_RECEIPT)
-  })
+  try {
+    const jsonResult = await store.commitArtifact({
+      key: jsonKey,
+      body: jsonBody,
+      contentType: contentTypeForArtifactType(ARTIFACT_TYPES.JSON_SNAPSHOT)
+    })
+    const pdfResult = await store.commitArtifact({
+      key: pdfKey,
+      body: pdfBody,
+      contentType: contentTypeForArtifactType(ARTIFACT_TYPES.PDF_RECEIPT)
+    })
 
-  return Object.freeze([
-    buildArtifactMetadata(
-      submissionNumber,
-      ARTIFACT_TYPES.JSON_SNAPSHOT,
-      jsonResult
-    ),
-    buildArtifactMetadata(
-      submissionNumber,
-      ARTIFACT_TYPES.PDF_RECEIPT,
-      pdfResult
-    )
-  ])
+    const metadata = Object.freeze([
+      buildArtifactMetadata(
+        submissionNumber,
+        ARTIFACT_TYPES.JSON_SNAPSHOT,
+        jsonResult
+      ),
+      buildArtifactMetadata(
+        submissionNumber,
+        ARTIFACT_TYPES.PDF_RECEIPT,
+        pdfResult
+      )
+    ])
+    logDebug({
+      journey: 'ARTIFACT',
+      entity: 'SUBMISSION-ARTIFACT',
+      reference: catchRecordId,
+      fn: 'storeSubmissionArtifacts',
+      message: 'SUCCESS',
+      data: { submissionNumber, artifacts: metadata.length }
+    })
+    return metadata
+  } catch (error) {
+    logError({
+      journey: 'ARTIFACT',
+      entity: 'SUBMISSION-ARTIFACT',
+      reference: catchRecordId,
+      fn: 'storeSubmissionArtifacts',
+      message: 'FAILURE',
+      data: { submissionNumber },
+      error
+    })
+    throw error
+  }
 }
 
 function buildArtifactMetadata(submissionNumber, type, result) {
@@ -91,7 +114,29 @@ export async function retrieveCommittedArtifact(
   { catchRecordId, submissionNumber, type }
 ) {
   const key = buildArtifactKey({ catchRecordId, submissionNumber, type })
-  return store.retrieveArtifact(key)
+  try {
+    const artifact = await store.retrieveArtifact(key)
+    logDebug({
+      journey: 'ARTIFACT',
+      entity: 'SUBMISSION-ARTIFACT',
+      reference: catchRecordId,
+      fn: 'retrieveCommittedArtifact',
+      message: 'SUCCESS',
+      data: { submissionNumber, type }
+    })
+    return artifact
+  } catch (error) {
+    logError({
+      journey: 'ARTIFACT',
+      entity: 'SUBMISSION-ARTIFACT',
+      reference: catchRecordId,
+      fn: 'retrieveCommittedArtifact',
+      message: 'FAILURE',
+      data: { submissionNumber, type },
+      error
+    })
+    throw error
+  }
 }
 
 export { ARTIFACT_TYPES }

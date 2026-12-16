@@ -11,6 +11,7 @@ import {
 } from './catch-persistence-errors.js'
 import { validateExpectedVersion } from './expected-version.js'
 import { PERSISTED_STATUSES } from '../domain/lifecycle-status.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * `CatchPersistence`'s Step 34/36/37 lifecycle-commitment primitives (`applySubmission`,
@@ -209,14 +210,41 @@ export async function applySubmission(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applySubmission',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion, submissionNumber },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference ?? id,
+      entity: 'CATCH-RECORD',
+      fn: 'applySubmission',
+      message: 'SUCCESS',
+      data: { version: record.version, submissionNumber }
+    })
+    return record
   }
 
-  return classifySubmissionMiss(collection, { id, ownerUserId })
+  const missed = await classifySubmissionMiss(collection, { id, ownerUserId })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applySubmission',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -242,10 +270,28 @@ async function classifySubmissionMiss(collection, { id, ownerUserId }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
-    throw ineligibleSubmissionError()
+    const error = ineligibleSubmissionError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifySubmissionMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifySubmissionMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
 
 /**
@@ -298,14 +344,41 @@ export async function applyCompletion(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyCompletion',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference ?? id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyCompletion',
+      message: 'SUCCESS',
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyCompletionMiss(collection, { id })
+  const missed = await classifyCompletionMiss(collection, { id })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applyCompletion',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -331,10 +404,28 @@ async function classifyCompletionMiss(collection, { id }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.SUBMITTED) {
-    throw ineligibleCompletionError()
+    const error = ineligibleCompletionError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifyCompletionMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifyCompletionMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
 
 /** The two persisted statuses eligible for edit-start - a submitted or completed record may return to
@@ -410,14 +501,41 @@ export async function applyEditStart(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyEditStart',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference ?? id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyEditStart',
+      message: 'SUCCESS',
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyEditStartMiss(collection, { id, ownerUserId })
+  const missed = await classifyEditStartMiss(collection, { id, ownerUserId })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applyEditStart',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -442,8 +560,26 @@ async function classifyEditStartMiss(collection, { id, ownerUserId }) {
   }
 
   if (!EDIT_START_ELIGIBLE_STATUSES.includes(existing.status)) {
-    throw ineligibleEditStartError()
+    const error = ineligibleEditStartError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifyEditStartMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifyEditStartMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }

@@ -1,4 +1,5 @@
 import { getCatchRecordCollection } from './catch-record-collection.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   toPersistenceDocument,
   toCanonicalRecord
@@ -78,10 +79,27 @@ export async function createCatchRecord(db, catchRecord) {
   try {
     await collection.insertOne(document)
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: catchRecord?.catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'createCatchRecord',
+      message: 'FAILURE',
+      error
+    })
     throw translateInsertError(error)
   }
 
-  return mapStoredDocument(document)
+  const created = mapStoredDocument(document)
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: created.catchRecordReference,
+    entity: 'CATCH-RECORD',
+    fn: 'createCatchRecord',
+    message: 'SUCCESS',
+    data: { version: created.version }
+  })
+  return created
 }
 
 /**
@@ -103,10 +121,27 @@ export async function findCatchRecordByIdForOwner(db, { id, ownerUserId }) {
   try {
     document = await collection.findOne({ _id: id, ownerUserId })
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'findCatchRecordByIdForOwner',
+      message: 'FAILURE',
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
-  return document ? mapStoredDocument(document) : null
+  const record = document ? mapStoredDocument(document) : null
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: record?.catchRecordReference ?? id,
+    entity: 'CATCH-RECORD',
+    fn: 'findCatchRecordByIdForOwner',
+    message: 'SUCCESS',
+    data: { found: record !== null, version: record?.version }
+  })
+  return record
 }
 
 /**
@@ -128,10 +163,27 @@ export async function findCatchRecordByReference(db, { catchRecordReference }) {
   try {
     document = await collection.findOne({ catchRecordReference })
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'findCatchRecordByReference',
+      message: 'FAILURE',
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
-  return document ? mapStoredDocument(document) : null
+  const record = document ? mapStoredDocument(document) : null
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: catchRecordReference,
+    entity: 'CATCH-RECORD',
+    fn: 'findCatchRecordByReference',
+    message: 'SUCCESS',
+    data: { found: record !== null, version: record?.version }
+  })
+  return record
 }
 
 /**
@@ -153,10 +205,27 @@ export async function findCatchRecordById(db, { id }) {
   try {
     document = await collection.findOne({ _id: id })
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'findCatchRecordById',
+      message: 'FAILURE',
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
-  return document ? mapStoredDocument(document) : null
+  const record = document ? mapStoredDocument(document) : null
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: record?.catchRecordReference ?? id,
+    entity: 'CATCH-RECORD',
+    fn: 'findCatchRecordById',
+    message: 'SUCCESS',
+    data: { found: record !== null, version: record?.version }
+  })
+  return record
 }
 
 /**
@@ -213,14 +282,41 @@ export async function applyAuditMetadataUpdate(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyAuditMetadataUpdate',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'applyAuditMetadataUpdate',
+      message: 'SUCCESS',
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyMutationMiss(collection, { id, ownerUserId })
+  const missed = await classifyMutationMiss(collection, { id, ownerUserId })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applyAuditMetadataUpdate',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -251,7 +347,16 @@ async function classifyMutationMiss(collection, { id, ownerUserId }) {
     return null
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifyMutationMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
 
 /**
@@ -306,14 +411,49 @@ export async function applySectionUpdate(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applySectionUpdate',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'applySectionUpdate',
+      message: 'SUCCESS',
+      data: {
+        section: Object.keys(changes).find(
+          (key) => key !== 'updatedAt' && key !== 'updatedBy'
+        ),
+        version: record.version
+      }
+    })
+    return record
   }
 
-  return classifySectionUpdateMiss(collection, { id, ownerUserId })
+  const missed = await classifySectionUpdateMiss(collection, {
+    id,
+    ownerUserId
+  })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applySectionUpdate',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -338,10 +478,28 @@ async function classifySectionUpdateMiss(collection, { id, ownerUserId }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
-    throw ineligibleSectionUpdateError()
+    const error = ineligibleSectionUpdateError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifySectionUpdateMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifySectionUpdateMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
 
 /**
@@ -388,10 +546,26 @@ export async function listCatchRecordsByOwner(
       .limit(limit)
       .toArray()
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-RECORD',
+      fn: 'listCatchRecordsByOwner',
+      message: 'FAILURE',
+      data: { limit },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
-  return documents.map((document) => mapStoredDocument(document))
+  const records = documents.map((document) => mapStoredDocument(document))
+  logDebug({
+    journey: 'PERSISTENCE',
+    entity: 'CATCH-RECORD',
+    fn: 'listCatchRecordsByOwner',
+    message: 'SUCCESS',
+    data: { limit, count: records.length }
+  })
+  return records
 }
 
 /**
@@ -444,14 +618,41 @@ export async function deleteEligibleDraftForOwner(
       version: matchedVersion
     })
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'deleteEligibleDraftForOwner',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'deleteEligibleDraftForOwner',
+      message: 'SUCCESS',
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyAbandonmentMiss(collection, { id, ownerUserId })
+  const missed = await classifyAbandonmentMiss(collection, { id, ownerUserId })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'deleteEligibleDraftForOwner',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -482,10 +683,28 @@ async function classifyAbandonmentMiss(collection, { id, ownerUserId }) {
     existing.submittedBy == null
 
   if (!isEligibleDraft) {
-    throw ineligibleAbandonmentError()
+    const error = ineligibleAbandonmentError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifyAbandonmentMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifyAbandonmentMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
 
 /** The Step 30 approved complete-replacement client-owned section fields — every one is always present
@@ -552,14 +771,41 @@ export async function applyCompleteReplacement(
       { returnDocument: 'after' }
     )
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'applyCompleteReplacement',
+      message: 'FAILURE',
+      data: { expectedVersion: matchedVersion },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 
   if (document) {
-    return mapStoredDocument(document)
+    const record = mapStoredDocument(document)
+    logDebug({
+      journey: 'PERSISTENCE',
+      reference: record.catchRecordReference,
+      entity: 'CATCH-RECORD',
+      fn: 'applyCompleteReplacement',
+      message: 'SUCCESS',
+      data: { version: record.version }
+    })
+    return record
   }
 
-  return classifyReplacementMiss(collection, { id, ownerUserId })
+  const missed = await classifyReplacementMiss(collection, { id, ownerUserId })
+  logDebug({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'applyCompleteReplacement',
+    message: 'NOT-FOUND',
+    data: { found: false }
+  })
+  return missed
 }
 
 /**
@@ -585,11 +831,30 @@ async function classifyReplacementMiss(collection, { id, ownerUserId }) {
   }
 
   if (existing.status !== PERSISTED_STATUSES.DRAFT) {
-    throw ineligibleReplacementError()
+    const error = ineligibleReplacementError()
+    logError({
+      journey: 'PERSISTENCE',
+      reference: id,
+      entity: 'CATCH-RECORD',
+      fn: 'classifyReplacementMiss',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 
-  throw versionConflictError()
+  const conflict = versionConflictError()
+  logError({
+    journey: 'PERSISTENCE',
+    reference: id,
+    entity: 'CATCH-RECORD',
+    fn: 'classifyReplacementMiss',
+    message: 'FAILURE',
+    error: conflict
+  })
+  throw conflict
 }
+
 export {
   ensureCatchRecordIndexes,
   CATCH_RECORD_COLLECTION

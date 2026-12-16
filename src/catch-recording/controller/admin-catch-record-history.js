@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { findSubmittedCatchRecordByReference } from '#/catch-recording/persistence/catch-admin-persistence.js'
 import { listCatchHistoryPageForAdmin } from '#/catch-recording/persistence/catch-history-persistence.js'
 import {
@@ -58,29 +59,50 @@ export async function getAdminCatchRecordHistory({
   page,
   pageSize
 }) {
-  const catchRecord = await findSubmittedCatchRecordByReference(db, {
-    reference
-  })
-  if (!catchRecord) {
-    throw new ApplicationError({
-      category: 'RESOURCE_NOT_FOUND',
-      code: 'CATCH_RECORD_NOT_FOUND',
-      message: 'The requested catch record could not be found.'
+  try {
+    const catchRecord = await findSubmittedCatchRecordByReference(db, {
+      reference
     })
-  }
+    if (!catchRecord) {
+      throw new ApplicationError({
+        category: 'RESOURCE_NOT_FOUND',
+        code: 'CATCH_RECORD_NOT_FOUND',
+        message: 'The requested catch record could not be found.'
+      })
+    }
 
-  const { events, totalItems } = await listCatchHistoryPageForAdmin(db, {
-    catchRecordId: catchRecord.id,
-    includeEventTypes: ADMIN_VISIBLE_HISTORY_EVENT_TYPES,
-    page,
-    pageSize
-  })
+    const { events, totalItems } = await listCatchHistoryPageForAdmin(db, {
+      catchRecordId: catchRecord.id,
+      includeEventTypes: ADMIN_VISIBLE_HISTORY_EVENT_TYPES,
+      page,
+      pageSize
+    })
 
-  return {
-    items: events.map(toAdminHistoryItem),
-    page,
-    pageSize,
-    totalItems,
-    totalPages: Math.ceil(totalItems / pageSize)
+    logDebug({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'CATCH-HISTORY',
+      fn: 'getAdminCatchRecordHistory',
+      message: 'SUCCESS',
+      data: { page, pageSize, totalItems }
+    })
+
+    return {
+      items: events.map(toAdminHistoryItem),
+      page,
+      pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / pageSize)
+    }
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-VIEW',
+      reference,
+      entity: 'CATCH-HISTORY',
+      fn: 'getAdminCatchRecordHistory',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 }

@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { getCatchEntriesCollection } from './catch-entries-collection.js'
 import {
   CATCH_ENTRY_MAX_PAGE_SIZE,
@@ -116,8 +117,23 @@ export async function syncCatchEntriesForRecord(db, { recordId, entries }) {
       _id: { $nin: entries.map((entry) => entry._id) }
     })
 
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'syncCatchEntriesForRecord',
+      message: 'SUCCESS',
+      data: { written: entries.length, removed: stale.deletedCount }
+    })
+
     return { written: entries.length, removed: stale.deletedCount }
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'syncCatchEntriesForRecord',
+      message: 'FAILURE',
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -152,11 +168,27 @@ export async function searchCatchEntries(
       collection.countDocuments(filter, options)
     ])
 
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'searchCatchEntries',
+      message: 'SUCCESS',
+      data: { page, pageSize, count: rows.length, totalItems }
+    })
+
     return {
       rows: rows.map((row) => Object.freeze({ ...row })),
       totalItems
     }
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'searchCatchEntries',
+      message: 'FAILURE',
+      data: { page, pageSize },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -182,8 +214,24 @@ export async function hasMoreCatchEntriesThan(db, { criteria, limit }) {
       .limit(1)
       .toArray()
 
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'hasMoreCatchEntriesThan',
+      message: 'SUCCESS',
+      data: { limit, hasMore: probe.length > 0 }
+    })
+
     return probe.length > 0
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'hasMoreCatchEntriesThan',
+      message: 'FAILURE',
+      data: { limit },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -213,10 +261,27 @@ export async function* streamCatchEntries(db, { criteria, sort, limit }) {
     .batchSize(EXPORT_BATCH_SIZE)
 
   try {
+    let streamed = 0
     for await (const row of cursor) {
+      streamed += 1
       yield Object.freeze({ ...row })
     }
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'streamCatchEntries',
+      message: 'SUCCESS',
+      data: { limit, streamed }
+    })
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'streamCatchEntries',
+      message: 'FAILURE',
+      data: { limit },
+      error
+    })
     throw unexpectedPersistenceError(error)
   } finally {
     await cursor.close()
@@ -253,11 +318,27 @@ export async function listCatchEntryVocabulary(db, { vocabulary }) {
       )
       .toArray()
 
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'listCatchEntryVocabulary',
+      message: 'SUCCESS',
+      data: { vocabulary, count: groups.length }
+    })
+
     return groups.map((group) => ({
       key: group._id.key,
       name: typeof group._id.name === 'string' ? group._id.name : null
     }))
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'listCatchEntryVocabulary',
+      message: 'FAILURE',
+      data: { vocabulary },
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }
@@ -283,6 +364,13 @@ export async function findSubmittedRecordIdsForSearch(db, { criteria }) {
       .toArray()
 
     const tooBroad = documents.length > CATCH_ENTRY_MAX_RESOLVED_VALUES
+    logDebug({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'findSubmittedRecordIdsForSearch',
+      message: 'SUCCESS',
+      data: { tooBroad }
+    })
     return {
       recordIds: documents
         .slice(0, CATCH_ENTRY_MAX_RESOLVED_VALUES)
@@ -290,6 +378,13 @@ export async function findSubmittedRecordIdsForSearch(db, { criteria }) {
       tooBroad
     }
   } catch (error) {
+    logError({
+      journey: 'PERSISTENCE',
+      entity: 'CATCH-ENTRIES',
+      fn: 'findSubmittedRecordIdsForSearch',
+      message: 'FAILURE',
+      error
+    })
     throw unexpectedPersistenceError(error)
   }
 }

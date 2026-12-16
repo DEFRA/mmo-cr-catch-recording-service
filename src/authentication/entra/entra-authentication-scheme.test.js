@@ -41,7 +41,12 @@ const get = (server) =>
 
 describe('#entraAuthenticationScheme telemetry', () => {
   const setup = () => {
-    const logs = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() }
+    const logs = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn()
+    }
     const metrics = {
       counter: vi.fn(async () => {}),
       millis: vi.fn(async () => {})
@@ -104,7 +109,7 @@ describe('#entraAuthenticationScheme telemetry', () => {
       'an unexpected validation failure',
       'UNEXPECTED_VALIDATION_FAILURE',
       'internal',
-      'warn',
+      'error',
       'identity-claim-or-unexpected'
     ]
   ])(
@@ -123,6 +128,7 @@ describe('#entraAuthenticationScheme telemetry', () => {
         expect.any(String)
       )
       expect(logs.warn.mock.calls.length > 0).toBe(level === 'warn')
+      expect(logs.error.mock.calls.length > 0).toBe(level === 'error')
       expect(metrics.counter).toHaveBeenCalledWith('authTokenValidations', 1, {
         outcome: 'failure',
         reason: category
@@ -237,7 +243,9 @@ describe('#entraAuthenticationScheme staff roles', () => {
         roleCount: 1,
         rejectedRoleCount: 1
       }),
-      expect.stringContaining('1 accepted, 1 rejected of 2 received')
+      expect.stringContaining(
+        '[AUTHENTICATION][STAFF-ROLES][readStaffRoles][EXTRACTED]'
+      )
     )
     expect(metrics.counter).toHaveBeenCalledWith(
       'authStaffRoleExtractions',

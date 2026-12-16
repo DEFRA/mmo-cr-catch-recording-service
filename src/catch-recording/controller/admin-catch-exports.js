@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import {
@@ -186,24 +187,46 @@ export async function exportAdminCatchRecords({
   now = new Date(),
   onExported
 }) {
-  const { page, pageSize, sort, ...filters } = query
-  const criteria = validateAdminSearchFilters(filters)
+  try {
+    const { page, pageSize, sort, ...filters } = query
+    const criteria = validateAdminSearchFilters(filters)
 
-  if (
-    await hasMoreSubmittedCatchRecordsThan(db, { criteria, limit: maxRows })
-  ) {
-    throw exportTooLargeError(maxRows)
+    if (
+      await hasMoreSubmittedCatchRecordsThan(db, { criteria, limit: maxRows })
+    ) {
+      throw exportTooLargeError(maxRows)
+    }
+
+    const result = buildResult({
+      kind: EXPORT_KINDS.CATCH_RECORDS,
+      columns: CATCH_RECORD_EXPORT_COLUMNS,
+      lines: recordLines({ db, criteria, sort, maxRows, timeZone }),
+      filters,
+      now,
+      timeZone,
+      onExported
+    })
+
+    logInfo({
+      journey: 'ADMIN-EXPORT',
+      entity: 'CATCH-RECORDS',
+      fn: 'exportAdminCatchRecords',
+      message: 'SUCCESS',
+      data: { maxRows }
+    })
+
+    return result
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-EXPORT',
+      entity: 'CATCH-RECORDS',
+      fn: 'exportAdminCatchRecords',
+      message: 'FAILURE',
+      data: { maxRows },
+      error
+    })
+    throw error
   }
-
-  return buildResult({
-    kind: EXPORT_KINDS.CATCH_RECORDS,
-    columns: CATCH_RECORD_EXPORT_COLUMNS,
-    lines: recordLines({ db, criteria, sort, maxRows, timeZone }),
-    filters,
-    now,
-    timeZone,
-    onExported
-  })
 }
 
 /**
@@ -227,27 +250,56 @@ export async function exportAdminCatchEntries({
   now = new Date(),
   onExported
 }) {
-  const { page, pageSize, sort, ...filters } = query
-  const { criteria, unsatisfiable } = await resolveEntrySearchCriteria({
-    db,
-    filters,
-    facetCacheTtlSeconds
-  })
+  try {
+    const { page, pageSize, sort, ...filters } = query
+    const { criteria, unsatisfiable } = await resolveEntrySearchCriteria({
+      db,
+      filters,
+      facetCacheTtlSeconds
+    })
 
-  if (
-    !unsatisfiable &&
-    (await hasMoreCatchEntriesThan(db, { criteria, limit: maxRows }))
-  ) {
-    throw exportTooLargeError(maxRows)
+    if (
+      !unsatisfiable &&
+      (await hasMoreCatchEntriesThan(db, { criteria, limit: maxRows }))
+    ) {
+      throw exportTooLargeError(maxRows)
+    }
+
+    const result = buildResult({
+      kind: EXPORT_KINDS.CATCH_ENTRIES,
+      columns: CATCH_ENTRY_EXPORT_COLUMNS,
+      lines: entryLines({
+        db,
+        criteria,
+        unsatisfiable,
+        sort,
+        maxRows,
+        timeZone
+      }),
+      filters,
+      now,
+      timeZone,
+      onExported
+    })
+
+    logInfo({
+      journey: 'ADMIN-EXPORT',
+      entity: 'CATCH-ENTRIES',
+      fn: 'exportAdminCatchEntries',
+      message: 'SUCCESS',
+      data: { maxRows, unsatisfiable }
+    })
+
+    return result
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-EXPORT',
+      entity: 'CATCH-ENTRIES',
+      fn: 'exportAdminCatchEntries',
+      message: 'FAILURE',
+      data: { maxRows },
+      error
+    })
+    throw error
   }
-
-  return buildResult({
-    kind: EXPORT_KINDS.CATCH_ENTRIES,
-    columns: CATCH_ENTRY_EXPORT_COLUMNS,
-    lines: entryLines({ db, criteria, unsatisfiable, sort, maxRows, timeZone }),
-    filters,
-    now,
-    timeZone,
-    onExported
-  })
 }

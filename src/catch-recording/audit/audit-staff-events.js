@@ -7,6 +7,7 @@ import {
   findAuditRecordContext,
   isAuditOutboxEnabled
 } from '#/catch-recording/persistence/audit-outbox-persistence.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * Enqueues the audit events that have no history entry: a staff artifact download and a staff CSV export
@@ -37,7 +38,7 @@ export async function recordArtifactDownloadAudit({
   try {
     const record = await findAuditRecordContext(db, catchRecordId)
 
-    return record
+    const enqueued = record
       ? await enqueueAuditEvent(
           db,
           buildArtifactDownloadAuditEvent({
@@ -48,7 +49,24 @@ export async function recordArtifactDownloadAudit({
           })
         )
       : false
-  } catch {
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      reference: record?.catchRecordReference ?? catchRecordId,
+      fn: 'recordArtifactDownloadAudit',
+      message: 'SUCCESS',
+      data: { enqueued, submissionNumber, artifactType }
+    })
+    return enqueued
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      reference: catchRecordId,
+      fn: 'recordArtifactDownloadAudit',
+      message: 'FAILURE',
+      error
+    })
     return false
   }
 }
@@ -75,14 +93,33 @@ export async function recordDataExportAudit({
     return false
   }
 
-  return enqueueAuditEvent(
-    db,
-    buildDataExportAuditEvent({
-      actor,
-      exportKind,
-      filters,
-      rowCount,
-      completed
+  try {
+    const enqueued = await enqueueAuditEvent(
+      db,
+      buildDataExportAuditEvent({
+        actor,
+        exportKind,
+        filters,
+        rowCount,
+        completed
+      })
+    )
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'recordDataExportAudit',
+      message: 'SUCCESS',
+      data: { enqueued, exportKind, rowCount, completed }
     })
-  )
+    return enqueued
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'recordDataExportAudit',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }

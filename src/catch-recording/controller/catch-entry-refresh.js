@@ -1,5 +1,6 @@
 import { syncCatchEntriesForRecord } from '#/catch-recording/persistence/catch-entries-persistence.js'
 import { buildCatchEntries } from './catch-entry-builder.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * Brings one record's `catch-entries` in step with a submitted version (Admin UI Support F-8.1, C.5).
@@ -26,8 +27,26 @@ export async function refreshCatchEntries({
   try {
     const entries = buildCatchEntries({ recordId, reference, snapshot })
     await syncCatchEntriesForRecord(db, { recordId, entries })
+    logDebug({
+      journey: 'CATCH-SUBMISSION',
+      reference: reference ?? recordId,
+      entity: 'CATCH-ENTRIES',
+      fn: 'refreshCatchEntries',
+      message: 'SUCCESS',
+      data: { entryCount: entries.length },
+      logger
+    })
     return true
   } catch (error) {
+    logError({
+      journey: 'CATCH-SUBMISSION',
+      reference: reference ?? recordId,
+      entity: 'CATCH-ENTRIES',
+      fn: 'refreshCatchEntries',
+      message: 'FAILURE',
+      logger,
+      error
+    })
     logger?.error(
       { err: error, catchRecordId: recordId },
       'Catch entry read model refresh failed; the submission is unaffected and the record needs a rebuild'

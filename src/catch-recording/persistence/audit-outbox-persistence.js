@@ -1,4 +1,5 @@
 import { getCatchRecordCollection } from './catch-record-collection.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import {
   AUDIT_OUTBOX_STATUS,
   getAuditOutboxCollection
@@ -36,14 +37,18 @@ export function isAuditOutboxEnabled() {
 }
 
 function reportEnqueueFailure(error, eventId) {
-  state.logger?.error?.(
-    {
-      event: 'audit-outbox-enqueue-failed',
-      eventId,
-      errorName: error?.name
-    },
-    'audit-outbox-enqueue-failed'
-  )
+  if (!state.logger) {
+    return
+  }
+  logError({
+    journey: 'AUDIT',
+    entity: 'AUDIT-OUTBOX',
+    fn: 'reportEnqueueFailure',
+    message: 'ENQUEUE-FAILED',
+    data: { eventId },
+    error,
+    logger: state.logger
+  })
 }
 
 function toOutboxDocument(event, now) {
@@ -73,6 +78,13 @@ export async function enqueueAuditEvent(db, event, now = new Date()) {
 
   try {
     await getAuditOutboxCollection(db).insertOne(toOutboxDocument(event, now))
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'enqueueAuditEvent',
+      message: 'SUCCESS',
+      data: { eventId: event?.eventId }
+    })
     return true
   } catch (error) {
     if (error?.code === DUPLICATE_KEY_ERROR_CODE) {
@@ -143,17 +155,37 @@ export async function enqueueLifecycleAuditEvent(db, historyDocument) {
  * @returns {Promise<Array<{ eventId: string, payload: object, attempts: number }>>}
  */
 export async function listDueAuditEvents(db, { now, limit }) {
-  return getAuditOutboxCollection(db)
-    .find(
-      {
-        status: AUDIT_OUTBOX_STATUS.PENDING,
-        nextAttemptAt: { $lte: now }
-      },
-      { projection: { eventId: 1, payload: 1, attempts: 1 } }
-    )
-    .sort({ createdAt: 1, _id: 1 })
-    .limit(limit)
-    .toArray()
+  try {
+    const due = await getAuditOutboxCollection(db)
+      .find(
+        {
+          status: AUDIT_OUTBOX_STATUS.PENDING,
+          nextAttemptAt: { $lte: now }
+        },
+        { projection: { eventId: 1, payload: 1, attempts: 1 } }
+      )
+      .sort({ createdAt: 1, _id: 1 })
+      .limit(limit)
+      .toArray()
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'listDueAuditEvents',
+      message: 'SUCCESS',
+      data: { limit, count: due.length }
+    })
+    return due
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'listDueAuditEvents',
+      message: 'FAILURE',
+      data: { limit },
+      error
+    })
+    throw error
+  }
 }
 
 /**
@@ -165,10 +197,29 @@ export async function markAuditEventsDelivered(db, { eventIds, now }) {
     return
   }
 
-  await getAuditOutboxCollection(db).updateMany(
-    { eventId: { $in: eventIds }, status: AUDIT_OUTBOX_STATUS.PENDING },
-    { $set: { status: AUDIT_OUTBOX_STATUS.DELIVERED, deliveredAt: now } }
-  )
+  try {
+    await getAuditOutboxCollection(db).updateMany(
+      { eventId: { $in: eventIds }, status: AUDIT_OUTBOX_STATUS.PENDING },
+      { $set: { status: AUDIT_OUTBOX_STATUS.DELIVERED, deliveredAt: now } }
+    )
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'markAuditEventsDelivered',
+      message: 'SUCCESS',
+      data: { count: eventIds.length }
+    })
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'markAuditEventsDelivered',
+      message: 'FAILURE',
+      data: { count: eventIds.length },
+      error
+    })
+    throw error
+  }
 }
 
 /**
@@ -181,13 +232,32 @@ export async function scheduleAuditEventRetry(
   db,
   { eventId, nextAttemptAt, errorCode }
 ) {
-  await getAuditOutboxCollection(db).updateOne(
-    { eventId, status: AUDIT_OUTBOX_STATUS.PENDING },
-    {
-      $inc: { attempts: 1 },
-      $set: { nextAttemptAt, lastErrorCode: errorCode }
-    }
-  )
+  try {
+    await getAuditOutboxCollection(db).updateOne(
+      { eventId, status: AUDIT_OUTBOX_STATUS.PENDING },
+      {
+        $inc: { attempts: 1 },
+        $set: { nextAttemptAt, lastErrorCode: errorCode }
+      }
+    )
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'scheduleAuditEventRetry',
+      message: 'SUCCESS',
+      data: { eventId, errorCode }
+    })
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'scheduleAuditEventRetry',
+      message: 'FAILURE',
+      data: { eventId },
+      error
+    })
+    throw error
+  }
 }
 
 /**
@@ -201,18 +271,37 @@ export async function readAuditOutboxStats(db, now) {
   const collection = getAuditOutboxCollection(db)
   const filter = { status: AUDIT_OUTBOX_STATUS.PENDING }
 
-  const [pendingCount, oldest] = await Promise.all([
-    collection.countDocuments(filter),
-    collection.findOne(filter, {
-      sort: { createdAt: 1 },
-      projection: { createdAt: 1 }
-    })
-  ])
+  try {
+    const [pendingCount, oldest] = await Promise.all([
+      collection.countDocuments(filter),
+      collection.findOne(filter, {
+        sort: { createdAt: 1 },
+        projection: { createdAt: 1 }
+      })
+    ])
 
-  return {
-    pendingCount,
-    oldestPendingAgeSeconds: oldest
-      ? Math.max(0, Math.floor((now - oldest.createdAt) / 1000))
-      : 0
+    const stats = {
+      pendingCount,
+      oldestPendingAgeSeconds: oldest
+        ? Math.max(0, Math.floor((now - oldest.createdAt) / 1000))
+        : 0
+    }
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'readAuditOutboxStats',
+      message: 'SUCCESS',
+      data: stats
+    })
+    return stats
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'readAuditOutboxStats',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 }

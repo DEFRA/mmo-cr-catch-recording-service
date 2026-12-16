@@ -5,6 +5,11 @@ import {
   readAuditOutboxStats,
   scheduleAuditEventRetry
 } from '#/catch-recording/persistence/audit-outbox-persistence.js'
+import {
+  logDebug,
+  logError,
+  logInfo
+} from '#/common/helpers/logging/trace-log.js'
 
 /** The single relay leader lock, taken through the existing `mongo-locks` helper (PRD F-10.5). */
 export const AUDIT_RELAY_LOCK_RESOURCE = 'audit-outbox-relay'
@@ -72,9 +77,24 @@ function reportStats({
   }
 
   if (alert) {
-    logger?.error?.(fields, 'audit-outbox-oldest-pending-over-threshold')
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'reportStats',
+      message: 'OLDEST-PENDING-OVER-THRESHOLD',
+      data: fields,
+      error: undefined,
+      logger
+    })
   } else if (summary.delivered + summary.failed > 0) {
-    logger?.info?.(fields, 'audit-outbox-stats')
+    logInfo({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'reportStats',
+      message: 'SUCCESS',
+      data: fields,
+      logger
+    })
   } else {
     // An idle cycle is not logged
   }
@@ -158,10 +178,26 @@ export async function runAuditRelayCycle({
   let lock
   try {
     lock = await acquireLock(locker, AUDIT_RELAY_LOCK_RESOURCE, logger)
-  } catch {
+  } catch (error) {
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'runAuditRelayCycle',
+      message: 'LOCK-FAILURE',
+      error,
+      logger
+    })
     return idle
   }
   if (!lock) {
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'runAuditRelayCycle',
+      message: 'SKIPPED',
+      data: { reason: 'lock-held-elsewhere' },
+      logger
+    })
     return idle
   }
 
@@ -184,12 +220,24 @@ export async function runAuditRelayCycle({
       summary
     })
 
+    logDebug({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'runAuditRelayCycle',
+      message: 'SUCCESS',
+      data: { delivered: summary.delivered, failed: summary.failed, alert },
+      logger
+    })
     return { skipped: false, ...summary, alert }
   } catch (error) {
-    logger?.error?.(
-      { event: 'audit-relay-cycle-failed', errorName: error?.name },
-      'audit-relay-cycle-failed'
-    )
+    logError({
+      journey: 'AUDIT',
+      entity: 'AUDIT-OUTBOX',
+      fn: 'runAuditRelayCycle',
+      message: 'FAILURE',
+      error,
+      logger
+    })
     return { ...idle, skipped: false }
   } finally {
     await lock.free().catch(() => {})

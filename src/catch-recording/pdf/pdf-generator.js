@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit'
 
 import { channelLabel } from '#/catch-recording/domain/history-presentation.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * `PDFGenerator`: produces the version-specific submission receipt from an immutable canonical
@@ -403,42 +404,62 @@ export async function generateSubmissionReceiptPdf(
   snapshot,
   { maxRenderedItems = 200 } = {}
 ) {
-  const doc = new PDFDocument({
-    size: 'A4',
-    margin: PAGE_MARGIN,
-    lang: 'en-GB',
-    info: {
-      Title: `Catch record receipt ${formatValue(snapshot?.catchRecordReference)}`,
-      Subject: 'Catch Recording Service submission receipt',
-      Author: 'MMO Catch Recording Service'
-    }
-  })
+  try {
+    const doc = new PDFDocument({
+      size: 'A4',
+      margin: PAGE_MARGIN,
+      lang: 'en-GB',
+      info: {
+        Title: `Catch record receipt ${formatValue(snapshot?.catchRecordReference)}`,
+        Subject: 'Catch Recording Service submission receipt',
+        Author: 'MMO Catch Recording Service'
+      }
+    })
 
-  const bufferPromise = collectPdfBuffer(doc)
+    const bufferPromise = collectPdfBuffer(doc)
 
-  const category = deriveVesselCategory(snapshot?.vessel)
-  doc
-    .font('Times-Bold')
-    .fontSize(HEADING_FONT_SIZE)
-    .text(
-      category ? `${category}: Record of your catch` : 'Record of your catch'
-    )
-  doc.y += 2
-  writeRule(doc, TITLE_RULE_COLOUR)
-  doc.font(FONT_REGULAR).fontSize(BODY_FONT_SIZE)
+    const category = deriveVesselCategory(snapshot?.vessel)
+    doc
+      .font('Times-Bold')
+      .fontSize(HEADING_FONT_SIZE)
+      .text(
+        category ? `${category}: Record of your catch` : 'Record of your catch'
+      )
+    doc.y += 2
+    writeRule(doc, TITLE_RULE_COLOUR)
+    doc.font(FONT_REGULAR).fontSize(BODY_FONT_SIZE)
 
-  writeGeneralDetails(doc, snapshot, category)
-  writeTripDetails(doc, snapshot)
+    writeGeneralDetails(doc, snapshot, category)
+    writeTripDetails(doc, snapshot)
 
-  writeHeading(doc, 'Catch Details')
-  writeCatchTable(doc, snapshot, maxRenderedItems)
-  writeSpeciesNotLanded(doc, snapshot, maxRenderedItems)
+    writeHeading(doc, 'Catch Details')
+    writeCatchTable(doc, snapshot, maxRenderedItems)
+    writeSpeciesNotLanded(doc, snapshot, maxRenderedItems)
 
-  writeSubmissionDetails(doc, snapshot)
-  writeAmendmentDetails(doc, snapshot)
+    writeSubmissionDetails(doc, snapshot)
+    writeAmendmentDetails(doc, snapshot)
 
-  doc.end()
+    doc.end()
 
-  const body = await bufferPromise
-  return { body, contentType: 'application/pdf' }
+    const body = await bufferPromise
+    logDebug({
+      journey: 'PDF',
+      reference: snapshot?.catchRecordReference,
+      entity: 'PDF-RECEIPT',
+      fn: 'generateSubmissionReceiptPdf',
+      message: 'SUCCESS',
+      data: { contentLength: body.length }
+    })
+    return { body, contentType: 'application/pdf' }
+  } catch (error) {
+    logError({
+      journey: 'PDF',
+      reference: snapshot?.catchRecordReference,
+      entity: 'PDF-RECEIPT',
+      fn: 'generateSubmissionReceiptPdf',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }

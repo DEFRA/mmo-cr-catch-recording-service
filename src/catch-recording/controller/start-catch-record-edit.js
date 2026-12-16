@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 import { canStartEdit } from '#/catch-recording/domain/lifecycle-transitions.js'
 import {
   buildAmendment,
@@ -170,72 +171,101 @@ export async function startCatchRecordEdit({
   callerSnapshot,
   idempotencyKey
 }) {
-  const { ownerUserId, callerUserId } = await resolveRecordAccess({
-    db,
-    authenticationContext,
-    catchRecordId
-  })
-
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
-
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
-  }
-
-  let idempotency
-  if (idempotencyKey) {
-    idempotency = await startIdempotencyClaim({
+  try {
+    const { ownerUserId, callerUserId } = await resolveRecordAccess({
       db,
-      callerUserId,
+      authenticationContext,
+      catchRecordId
+    })
+
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
+
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    let idempotency
+    if (idempotencyKey) {
+      idempotency = await startIdempotencyClaim({
+        db,
+        callerUserId,
+        catchRecordId,
+        idempotencyKey,
+        expectedVersion,
+        amendmentReason
+      })
+
+      if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
+        const existing = await findCatchRecordByIdForOwner(db, {
+          id: catchRecordId,
+          ownerUserId
+        })
+        if (existing) {
+          logInfo({
+            journey: 'CATCH-AMENDMENT',
+            reference: existing.catchRecordReference ?? catchRecordId,
+            entity: 'CATCH-RECORD',
+            fn: 'startCatchRecordEdit',
+            message: 'SUCCESS',
+            data: { id: catchRecordId, replay: true }
+          })
+          return buildStandardSaveResponse(existing)
+        }
+      }
+    }
+
+    if (!canStartEdit(catchRecord).valid) {
+      throw editStartIneligibleError()
+    }
+
+    const updated = await applyAmendmentStart({
+      db,
+      authenticationContext,
+      callerSnapshot,
+      catchRecord,
       catchRecordId,
-      idempotencyKey,
+      ownerUserId,
+      callerUserId,
       expectedVersion,
       amendmentReason
     })
 
-    if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
-      const existing = await findCatchRecordByIdForOwner(db, {
-        id: catchRecordId,
-        ownerUserId
+    const response = buildStandardSaveResponse(updated)
+
+    if (idempotencyKey) {
+      await completeIdempotencyClaim(db, {
+        ownerUserId: callerUserId,
+        operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
+        idempotencyKey,
+        resourceId: catchRecordId,
+        fingerprint: idempotency.fingerprint,
+        result: { id: catchRecordId },
+        allowedResultFields: ALLOWED_IDEMPOTENCY_RESULT_FIELDS
       })
-      if (existing) {
-        return buildStandardSaveResponse(existing)
-      }
     }
-  }
 
-  if (!canStartEdit(catchRecord).valid) {
-    throw editStartIneligibleError()
-  }
-
-  const updated = await applyAmendmentStart({
-    db,
-    authenticationContext,
-    callerSnapshot,
-    catchRecord,
-    catchRecordId,
-    ownerUserId,
-    callerUserId,
-    expectedVersion,
-    amendmentReason
-  })
-
-  const response = buildStandardSaveResponse(updated)
-
-  if (idempotencyKey) {
-    await completeIdempotencyClaim(db, {
-      ownerUserId: callerUserId,
-      operationScope: IDEMPOTENCY_OPERATION_SCOPES.EDIT_START,
-      idempotencyKey,
-      resourceId: catchRecordId,
-      fingerprint: idempotency.fingerprint,
-      result: { id: catchRecordId },
-      allowedResultFields: ALLOWED_IDEMPOTENCY_RESULT_FIELDS
+    logInfo({
+      journey: 'CATCH-AMENDMENT',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'startCatchRecordEdit',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, version: response.version }
     })
-  }
 
-  return response
+    return response
+  } catch (error) {
+    logError({
+      journey: 'CATCH-AMENDMENT',
+      reference: catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'startCatchRecordEdit',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }

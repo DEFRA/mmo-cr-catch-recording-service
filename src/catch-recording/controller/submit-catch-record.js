@@ -41,6 +41,7 @@ import {
 import { resolveRecordAccess } from './record-access.js'
 import { buildStandardSaveResponse } from './standard-save-response.js'
 import { refreshCatchEntries } from './catch-entry-refresh.js'
+import { logError, logInfo } from '#/common/helpers/logging/trace-log.js'
 
 /**
  * Step 34/38: the `CatchSubmission` idempotent submission use case (`POST
@@ -591,69 +592,103 @@ export async function submitCatchRecord({
   correlationId,
   logger
 }) {
-  const { ownerUserId, callerUserId, isStaff } = await resolveRecordAccess({
-    db,
-    authenticationContext,
-    catchRecordId
-  })
-  const target = { db, ownerUserId, catchRecordId, expectedVersion }
-
-  const { catchRecord, isResubmission, idempotency, replayResponse } =
-    await loadSubmissionContext({ ...target, callerUserId, idempotencyKey })
-
-  if (replayResponse) {
-    return replayResponse
-  }
-
-  await assertSubmissionEligible({
-    catchRecord,
-    isResubmission,
-    referenceDataClient,
-    authenticationContext,
-    correlationId
-  })
-
-  const submissionNumber = calculateNextSubmissionNumber(
-    catchRecord.numberOfSubmissions
-  )
-
-  const { snapshot, updated } = await storeAndCommitSubmission({
-    ...target,
-    catchArtifactStore,
-    catchRecord,
-    submissionNumber,
-    ownerUserId,
-    maxPdfRenderedItems,
-    isResubmission,
-    metadataRules: {
-      isResubmission,
-      businessTimezone,
-      lateSubmissionThresholdDays,
-      submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
-    },
-    actor: buildCallerActor({
+  try {
+    const { ownerUserId, callerUserId, isStaff } = await resolveRecordAccess({
+      db,
       authenticationContext,
-      callerSnapshot,
-      vesselId: catchRecord.vessel?.id
+      catchRecordId
     })
-  })
+    const target = { db, ownerUserId, catchRecordId, expectedVersion }
 
-  // Derived read model: a failure is logged and never fails the committed submission
-  await refreshCatchEntries({
-    db,
-    recordId: catchRecordId,
-    reference: catchRecord.catchRecordReference,
-    snapshot,
-    logger
-  })
+    const { catchRecord, isResubmission, idempotency, replayResponse } =
+      await loadSubmissionContext({ ...target, callerUserId, idempotencyKey })
 
-  return finaliseSubmission({
-    db,
-    updated,
-    idempotencyKey,
-    idempotency,
-    isResubmission,
-    catchRecordId,
-    callerUserId
-  })
+    if (replayResponse) {
+      logInfo({
+        journey: 'CATCH-SUBMISSION',
+        reference: catchRecord.catchRecordReference ?? catchRecordId,
+        entity: 'CATCH-RECORD',
+        fn: 'submitCatchRecord',
+        message: 'SUCCESS',
+        data: { id: catchRecordId, replay: true },
+        logger
+      })
+      return replayResponse
+    }
+
+    await assertSubmissionEligible({
+      catchRecord,
+      isResubmission,
+      referenceDataClient,
+      authenticationContext,
+      correlationId
+    })
+
+    const submissionNumber = calculateNextSubmissionNumber(
+      catchRecord.numberOfSubmissions
+    )
+
+    const { snapshot, updated } = await storeAndCommitSubmission({
+      ...target,
+      catchArtifactStore,
+      catchRecord,
+      submissionNumber,
+      ownerUserId,
+      maxPdfRenderedItems,
+      isResubmission,
+      metadataRules: {
+        isResubmission,
+        businessTimezone,
+        lateSubmissionThresholdDays,
+        submitterKind: isStaff ? ACTOR_KINDS.STAFF : ACTOR_KINDS.USER
+      },
+      actor: buildCallerActor({
+        authenticationContext,
+        callerSnapshot,
+        vesselId: catchRecord.vessel?.id
+      })
+    })
+
+    // Derived read model: a failure is logged and never fails the committed submission
+    await refreshCatchEntries({
+      db,
+      recordId: catchRecordId,
+      reference: catchRecord.catchRecordReference,
+      snapshot,
+      logger
+    })
+
+    const response = await finaliseSubmission({
+      db,
+      updated,
+      idempotencyKey,
+      idempotency,
+      isResubmission,
+      catchRecordId,
+      callerUserId
+    })
+
+    logInfo({
+      journey: 'CATCH-SUBMISSION',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'submitCatchRecord',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, submissionNumber, isResubmission },
+      logger
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'CATCH-SUBMISSION',
+      reference: catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'submitCatchRecord',
+      message: 'FAILURE',
+      logger,
+      error
+    })
+    throw error
+  }
 }

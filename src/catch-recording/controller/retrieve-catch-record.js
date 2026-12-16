@@ -1,3 +1,4 @@
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
 import { omitAdminMetadata } from '#/catch-recording/domain/admin-metadata-fields.js'
 import { deriveDisplayStatus } from '#/catch-recording/domain/display-status.js'
@@ -87,28 +88,54 @@ export async function retrieveCatchRecord({
   authenticationContext,
   catchRecordId
 }) {
-  const ownerUserId = authenticationContext?.userId
+  try {
+    const ownerUserId = authenticationContext?.userId
 
-  const catchRecord = await findCatchRecordByIdForOwner(db, {
-    id: catchRecordId,
-    ownerUserId
-  })
+    const catchRecord = await findCatchRecordByIdForOwner(db, {
+      id: catchRecordId,
+      ownerUserId
+    })
 
-  if (!catchRecord) {
-    throw catchRecordNotFoundError()
+    if (!catchRecord) {
+      throw catchRecordNotFoundError()
+    }
+
+    const sectionCompletion = buildSectionCompletion(catchRecord)
+    const { completedSections, incompleteSections } =
+      splitSectionsByCompletion(sectionCompletion)
+
+    const response = Object.freeze({
+      ...omitAdminMetadata(catchRecord),
+      displayStatus: deriveDisplayStatus(catchRecord),
+      sectionCompletion,
+      completedSections,
+      incompleteSections,
+      progress: buildProgress(catchRecord),
+      submissionEligible: deriveSubmissionEligible(
+        catchRecord,
+        sectionCompletion
+      )
+    })
+
+    logDebug({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecord.catchRecordReference ?? catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'retrieveCatchRecord',
+      message: 'SUCCESS',
+      data: { id: catchRecordId, status: catchRecord.status }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'CATCH-RETRIEVAL',
+      reference: catchRecordId,
+      entity: 'CATCH-RECORD',
+      fn: 'retrieveCatchRecord',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
-
-  const sectionCompletion = buildSectionCompletion(catchRecord)
-  const { completedSections, incompleteSections } =
-    splitSectionsByCompletion(sectionCompletion)
-
-  return Object.freeze({
-    ...omitAdminMetadata(catchRecord),
-    displayStatus: deriveDisplayStatus(catchRecord),
-    sectionCompletion,
-    completedSections,
-    incompleteSections,
-    progress: buildProgress(catchRecord),
-    submissionEligible: deriveSubmissionEligible(catchRecord, sectionCompletion)
-  })
 }

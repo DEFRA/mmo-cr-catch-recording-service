@@ -1,4 +1,9 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import {
+  logDebug,
+  logError,
+  logInfo
+} from '#/common/helpers/logging/trace-log.js'
 import { findSubmittedCatchRecordByReference } from '#/catch-recording/persistence/catch-admin-persistence.js'
 import {
   appendCatchNote,
@@ -56,19 +61,40 @@ export async function listAdminCatchRecordNotes({
   page,
   pageSize
 }) {
-  const catchRecord = await requireSubmittedRecord(db, reference)
-  const { notes, totalItems } = await listCatchNotesPage(db, {
-    catchRecordId: catchRecord.id,
-    page,
-    pageSize
-  })
+  try {
+    const catchRecord = await requireSubmittedRecord(db, reference)
+    const { notes, totalItems } = await listCatchNotesPage(db, {
+      catchRecordId: catchRecord.id,
+      page,
+      pageSize
+    })
 
-  return {
-    items: notes,
-    page,
-    pageSize,
-    totalItems,
-    totalPages: Math.ceil(totalItems / pageSize)
+    logDebug({
+      journey: 'ADMIN-NOTES',
+      reference,
+      entity: 'CATCH-NOTES',
+      fn: 'listAdminCatchRecordNotes',
+      message: 'SUCCESS',
+      data: { page, pageSize, totalItems }
+    })
+
+    return {
+      items: notes,
+      page,
+      pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / pageSize)
+    }
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-NOTES',
+      reference,
+      entity: 'CATCH-NOTES',
+      fn: 'listAdminCatchRecordNotes',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 }
 
@@ -117,62 +143,91 @@ export async function addAdminCatchRecordNote({
   author,
   idempotencyKey
 }) {
-  const noteText = validateNoteText(text)
-  const catchRecord = await requireSubmittedRecord(db, reference)
+  try {
+    const noteText = validateNoteText(text)
+    const catchRecord = await requireSubmittedRecord(db, reference)
 
-  let idempotency
-  if (idempotencyKey) {
-    idempotency = await claimNote({
-      db,
-      author,
-      catchRecordId: catchRecord.id,
-      text: noteText,
-      idempotencyKey
-    })
-    if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
-      const original = await findCatchNoteById(db, {
+    let idempotency
+    if (idempotencyKey) {
+      idempotency = await claimNote({
+        db,
+        author,
         catchRecordId: catchRecord.id,
-        noteId: idempotency.claim.result.noteId
+        text: noteText,
+        idempotencyKey
       })
-      if (original) {
-        return original
+      if (idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY) {
+        const original = await findCatchNoteById(db, {
+          catchRecordId: catchRecord.id,
+          noteId: idempotency.claim.result.noteId
+        })
+        if (original) {
+          logInfo({
+            journey: 'ADMIN-NOTES',
+            reference,
+            entity: 'CATCH-NOTES',
+            fn: 'addAdminCatchRecordNote',
+            message: 'SUCCESS',
+            data: { noteId: original.id, replay: true }
+          })
+          return original
+        }
       }
     }
-  }
 
-  const createdAt = new Date().toISOString()
-  const note = await appendCatchNote(db, {
-    catchRecordId: catchRecord.id,
-    text: noteText,
-    createdAt,
-    author
-  })
-
-  await appendCatchHistoryEvent(db, {
-    catchRecordId: catchRecord.id,
-    ownerUserId: catchRecord.ownerUserId,
-    eventType: CATCH_HISTORY_EVENT_TYPES.NOTE_ADDED,
-    timestamp: createdAt,
-    actorUserId: author.id,
-    actor: {
-      kind: ACTOR_KINDS.STAFF,
-      id: author.id,
-      displayName: author.displayName,
-      role: author.role
-    }
-  })
-
-  if (idempotency) {
-    await completeIdempotencyClaim(db, {
-      ownerUserId: author.id,
-      operationScope: IDEMPOTENCY_OPERATION_SCOPES.ADD_NOTE,
-      idempotencyKey,
-      resourceId: catchRecord.id,
-      fingerprint: idempotency.fingerprint,
-      result: { noteId: note.id },
-      allowedResultFields: ['noteId']
+    const createdAt = new Date().toISOString()
+    const note = await appendCatchNote(db, {
+      catchRecordId: catchRecord.id,
+      text: noteText,
+      createdAt,
+      author
     })
-  }
 
-  return note
+    await appendCatchHistoryEvent(db, {
+      catchRecordId: catchRecord.id,
+      ownerUserId: catchRecord.ownerUserId,
+      eventType: CATCH_HISTORY_EVENT_TYPES.NOTE_ADDED,
+      timestamp: createdAt,
+      actorUserId: author.id,
+      actor: {
+        kind: ACTOR_KINDS.STAFF,
+        id: author.id,
+        displayName: author.displayName,
+        role: author.role
+      }
+    })
+
+    if (idempotency) {
+      await completeIdempotencyClaim(db, {
+        ownerUserId: author.id,
+        operationScope: IDEMPOTENCY_OPERATION_SCOPES.ADD_NOTE,
+        idempotencyKey,
+        resourceId: catchRecord.id,
+        fingerprint: idempotency.fingerprint,
+        result: { noteId: note.id },
+        allowedResultFields: ['noteId']
+      })
+    }
+
+    logInfo({
+      journey: 'ADMIN-NOTES',
+      reference,
+      entity: 'CATCH-NOTES',
+      fn: 'addAdminCatchRecordNote',
+      message: 'SUCCESS',
+      data: { noteId: note.id }
+    })
+
+    return note
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-NOTES',
+      reference,
+      entity: 'CATCH-NOTES',
+      fn: 'addAdminCatchRecordNote',
+      message: 'FAILURE',
+      error
+    })
+    throw error
+  }
 }

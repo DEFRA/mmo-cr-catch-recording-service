@@ -120,6 +120,13 @@ async function createServer({
     handler
   })
 
+  server.route({
+    method: 'GET',
+    path: '/records/{catchRecordId}',
+    options: protectedRoute({ capability }),
+    handler
+  })
+
   return { server, handler, logs, metrics }
 }
 
@@ -428,5 +435,53 @@ describe('public authentication and authorization outcomes', () => {
       expect(logged).toContain('access-response')
       expect(logged).not.toMatch(/secret-token-value|owner-1|VRO5|Ghost/)
     })
+  })
+})
+
+describe('traceable access-response log messages', () => {
+  const getRecord = (server) =>
+    server.inject({
+      method: 'GET',
+      url: '/records/rec-123',
+      headers: { authorization: 'Bearer any', 'x-cdp-request-id': TRACE }
+    })
+
+  test('Should log a 403 on a catchRecordId route with the reference and DENIED', async () => {
+    const { server, logs } = await createServer({
+      validate: validValidator,
+      roles: async () => rolesOk([]),
+      definitions: async () => defsOk()
+    })
+
+    expect((await getRecord(server)).statusCode).toBe(403)
+
+    const messages = logs.info.mock.calls.map(([, message]) => message)
+    expect(messages).toContainEqual(
+      expect.stringMatching(
+        /^\[AUTHORIZATION\]\[rec-123\]\[ACCESS-RESPONSE\]\[onPreResponse\]\[DENIED\]/
+      )
+    )
+  })
+
+  test('Should log a 401 as FAILURE with no reference', async () => {
+    const { server, logs } = await createServer({
+      validate: async () => ({
+        ok: false,
+        reason: AccessTokenFailure.EXPIRED_TOKEN,
+        source: 'credentials'
+      }),
+      roles: defaultRoles,
+      definitions: async () => defsOk()
+    })
+
+    expect((await send(server)).statusCode).toBe(401)
+
+    const messages = logs.info.mock.calls.map(([, message]) => message)
+    expect(messages).toContainEqual(
+      expect.stringMatching(
+        /^\[AUTHORIZATION\]\[ACCESS-RESPONSE\]\[onPreResponse\]\[FAILURE\]/
+      )
+    )
+    expect(messages.join()).not.toContain('rec-123')
   })
 })

@@ -1,4 +1,5 @@
 import { ApplicationError } from '#/common/helpers/errors/application-error.js'
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 import { deriveAdminDisplayStatus } from '#/catch-recording/domain/admin-display-status.js'
 import { CATCH_ENTRY_MAX_RESOLVED_VALUES } from '#/catch-recording/persistence/catch-entries-query.js'
 import {
@@ -198,23 +199,44 @@ export async function searchAdminCatchEntries({
   query,
   facetCacheTtlSeconds
 }) {
-  const { page, pageSize, sort, ...filters } = query
-  const { criteria, unsatisfiable } = await resolveEntrySearchCriteria({
-    db,
-    filters,
-    facetCacheTtlSeconds
-  })
+  try {
+    const { page, pageSize, sort, ...filters } = query
+    const { criteria, unsatisfiable } = await resolveEntrySearchCriteria({
+      db,
+      filters,
+      facetCacheTtlSeconds
+    })
 
-  // A text filter that resolved to nothing can match no entry, so the entries are never queried
-  const result = unsatisfiable
-    ? { rows: [], totalItems: 0 }
-    : await searchCatchEntries(db, { criteria, sort, page, pageSize })
+    // A text filter that resolved to nothing can match no entry, so the entries are never queried
+    const result = unsatisfiable
+      ? { rows: [], totalItems: 0 }
+      : await searchCatchEntries(db, { criteria, sort, page, pageSize })
 
-  return {
-    items: result.rows.map(toEntryItem),
-    page,
-    pageSize,
-    totalItems: result.totalItems,
-    totalPages: Math.ceil(result.totalItems / pageSize)
+    const response = {
+      items: result.rows.map(toEntryItem),
+      page,
+      pageSize,
+      totalItems: result.totalItems,
+      totalPages: Math.ceil(result.totalItems / pageSize)
+    }
+
+    logDebug({
+      journey: 'ADMIN-SEARCH',
+      entity: 'CATCH-ENTRIES',
+      fn: 'searchAdminCatchEntries',
+      message: 'SUCCESS',
+      data: { page, pageSize, totalItems: result.totalItems, unsatisfiable }
+    })
+
+    return response
+  } catch (error) {
+    logError({
+      journey: 'ADMIN-SEARCH',
+      entity: 'CATCH-ENTRIES',
+      fn: 'searchAdminCatchEntries',
+      message: 'FAILURE',
+      error
+    })
+    throw error
   }
 }

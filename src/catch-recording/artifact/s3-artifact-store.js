@@ -7,6 +7,8 @@ import {
   HeadObjectCommand
 } from '@aws-sdk/client-s3'
 
+import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
+
 import {
   artifactWriteFailedError,
   artifactVerificationFailedError,
@@ -182,10 +184,62 @@ async function retrieveArtifactFromS3({ client, bucketName, key }) {
  */
 export function buildS3CatchArtifactStore({ client, bucketName }) {
   return Object.freeze({
-    commitArtifact: ({ key, body, contentType }) =>
-      commitArtifactToS3({ client, bucketName, key, body, contentType }),
-    retrieveArtifact: (key) =>
-      retrieveArtifactFromS3({ client, bucketName, key })
+    commitArtifact: async ({ key, body, contentType }) => {
+      try {
+        const result = await commitArtifactToS3({
+          client,
+          bucketName,
+          key,
+          body,
+          contentType
+        })
+        logDebug({
+          journey: 'ARTIFACT',
+          entity: 'SUBMISSION-ARTIFACT',
+          fn: 'commitArtifact',
+          message: 'SUCCESS',
+          data: {
+            key,
+            contentLength: result.contentLength,
+            reused: result.reused
+          }
+        })
+        return result
+      } catch (error) {
+        logError({
+          journey: 'ARTIFACT',
+          entity: 'SUBMISSION-ARTIFACT',
+          fn: 'commitArtifact',
+          message: 'FAILURE',
+          data: { key },
+          error
+        })
+        throw error
+      }
+    },
+    retrieveArtifact: async (key) => {
+      try {
+        const result = await retrieveArtifactFromS3({ client, bucketName, key })
+        logDebug({
+          journey: 'ARTIFACT',
+          entity: 'SUBMISSION-ARTIFACT',
+          fn: 'retrieveArtifact',
+          message: 'SUCCESS',
+          data: { key, contentLength: result.contentLength }
+        })
+        return result
+      } catch (error) {
+        logError({
+          journey: 'ARTIFACT',
+          entity: 'SUBMISSION-ARTIFACT',
+          fn: 'retrieveArtifact',
+          message: 'FAILURE',
+          data: { key },
+          error
+        })
+        throw error
+      }
+    }
   })
 }
 
