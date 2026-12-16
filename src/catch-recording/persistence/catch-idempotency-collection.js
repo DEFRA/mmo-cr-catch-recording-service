@@ -38,6 +38,7 @@ export async function ensureCatchIdempotencyIndexes(db) {
 
   await collection.createIndex(
     { ownerUserId: 1, operationScope: 1, idempotencyKey: 1, resourceId: 1 },
-    { unique: true }
+    { unique: true },
+    {}
   )
 }

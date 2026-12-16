@@ -35,7 +35,8 @@ describe('#catch-idempotency-collection', () => {
 
       expect(createIndex).toHaveBeenCalledExactlyOnceWith(
         { ownerUserId: 1, operationScope: 1, idempotencyKey: 1, resourceId: 1 },
-        { unique: true }
+        { unique: true },
+        {}
       )
     })
   })

@@ -35,10 +35,11 @@ export function getAuditOutboxCollection(db) {
 export async function ensureAuditOutboxIndexes(db) {
   const collection = getAuditOutboxCollection(db)
 
-  await collection.createIndex({ eventId: 1 }, { unique: true })
-  await collection.createIndex({ status: 1, nextAttemptAt: 1 })
+  await collection.createIndex({ eventId: 1 }, { unique: true }, {})
+  await collection.createIndex({ status: 1, nextAttemptAt: 1 }, {}, {})
   await collection.createIndex(
     { deliveredAt: 1 },
-    { expireAfterSeconds: AUDIT_OUTBOX_DELIVERED_RETENTION_SECONDS }
+    { expireAfterSeconds: AUDIT_OUTBOX_DELIVERED_RETENTION_SECONDS },
+    {}
   )
 }

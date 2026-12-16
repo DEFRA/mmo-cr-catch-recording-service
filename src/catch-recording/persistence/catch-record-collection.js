@@ -52,7 +52,11 @@ export function getCatchRecordCollection(db) {
 export async function ensureCatchRecordIndexes(db) {
   const collection = getCatchRecordCollection(db)
 
-  await collection.createIndex({ catchRecordReference: 1 }, { unique: true })
+  await collection.createIndex(
+    { catchRecordReference: 1 },
+    { unique: true },
+    {}
+  )
   await collection.createIndex({ ownerUserId: 1, createdAt: -1, _id: 1 })
 
   // Admin UI Support (additive): the staff list sorts and filters by trip end date, so every index ends in

@@ -9,6 +9,18 @@ const FORMULA_PREFIXES = new Set(['=', '+', '-', '@', '\t', '\r'])
 const MUST_QUOTE = /[",\r\n]/u
 
 /**
+ * Explicit text conversion; objects and arrays keep their `String()` form.
+ *
+ * @param {unknown} value a non-nullish value
+ * @returns {string} the value's text
+ */
+export function toText(value) {
+  return typeof value === 'string'
+    ? value
+    : String(/** @type {string|boolean|bigint} */ (value))
+}
+
+/**
  * A text cell starting with a formula trigger is prefixed with `'` so a spreadsheet shows it as text
  * instead of evaluating it. Numbers are formatted by this service and are never negative, so only text is
  * affected.
@@ -24,7 +36,7 @@ export function neutraliseCell(value) {
     return String(value)
   }
 
-  const text = String(value)
+  const text = toText(value)
   return FORMULA_PREFIXES.has(text.charAt(0)) ? `'${text}` : text
 }
 

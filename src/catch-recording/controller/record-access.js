@@ -82,8 +82,7 @@ export async function resolveRecordAccess({
       return Object.freeze({
         ownerUserId: callerUserId,
         callerUserId,
-        isStaff: false,
-        actor: undefined
+        isStaff: false
       })
     }
 
@@ -92,7 +91,8 @@ export async function resolveRecordAccess({
       throw catchRecordNotFoundError()
     }
 
-    if (!(catchRecord.numberOfSubmissions > 0)) {
+    const hasSubmissions = catchRecord.numberOfSubmissions > 0
+    if (!hasSubmissions) {
       throw adminActionNotPermittedError()
     }
 

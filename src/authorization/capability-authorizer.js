@@ -279,9 +279,7 @@ async function resolveAssignedRoles(
     return {
       ok: true,
       roleSource: ROLE_SOURCE_ACCESS_TOKEN,
-      roleIds: Array.isArray(user.roles) ? user.roles : [],
-      principal: undefined,
-      userRoleCacheState: undefined
+      roleIds: Array.isArray(user.roles) ? user.roles : []
     }
   }
 

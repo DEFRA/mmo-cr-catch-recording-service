@@ -305,7 +305,7 @@ async function claimDraftCreation({
   requestedChannel
 }) {
   if (!idempotencyKey) {
-    return { idempotency: undefined, replayResponse: undefined }
+    return {}
   }
 
   const idempotency = await startIdempotencyClaim({
@@ -331,7 +331,7 @@ async function claimDraftCreation({
     }
   }
 
-  return { idempotency, replayResponse: undefined }
+  return { idempotency }
 }
 
 function validateDraftRequest({

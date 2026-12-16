@@ -87,7 +87,6 @@ function reportStats({
       fn: 'reportStats',
       message: 'OLDEST-PENDING-OVER-THRESHOLD',
       data: fields,
-      error: undefined,
       logger
     })
   } else if (summary.delivered + summary.failed > 0) {

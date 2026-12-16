@@ -45,7 +45,8 @@ export async function ensureCatchHistoryIndexes(db) {
   // sequence (unique where present - legacy events have none) or, for legacy events, by timestamp.
   await collection.createIndex(
     { catchRecordId: 1, sequence: 1 },
-    { unique: true, partialFilterExpression: { sequence: { $exists: true } } }
+    { unique: true, partialFilterExpression: { sequence: { $exists: true } } },
+    {}
   )
   await collection.createIndex({ catchRecordId: 1, timestamp: 1, _id: 1 })
 }
