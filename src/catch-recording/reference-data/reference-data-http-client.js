@@ -4,6 +4,8 @@ import {
 } from './reference-data-errors.js'
 import { logDebug, logError } from '#/common/helpers/logging/trace-log.js'
 
+const LOG_REFERENCE_DATA = 'REFERENCE-DATA'
+
 const HTTP_STATUS_BAD_GATEWAY = 502
 const HTTP_STATUS_SERVICE_UNAVAILABLE = 503
 const HTTP_STATUS_GATEWAY_TIMEOUT = 504
@@ -67,8 +69,8 @@ async function getWithRetry(options, { path, correlationId }, attempt = 0) {
   try {
     const result = await attemptGet(options, { path, correlationId })
     logDebug({
-      journey: 'REFERENCE-DATA',
-      entity: 'REFERENCE-DATA',
+      journey: LOG_REFERENCE_DATA,
+      entity: LOG_REFERENCE_DATA,
       fn: 'getWithRetry',
       message: 'SUCCESS',
       data: { statusCode: result.status, attempt }
@@ -76,8 +78,8 @@ async function getWithRetry(options, { path, correlationId }, attempt = 0) {
     return result
   } catch (cause) {
     logError({
-      journey: 'REFERENCE-DATA',
-      entity: 'REFERENCE-DATA',
+      journey: LOG_REFERENCE_DATA,
+      entity: LOG_REFERENCE_DATA,
       fn: 'getWithRetry',
       message: 'FAILURE',
       data: { attempt, retryable: cause?.retryableStatus === true },
