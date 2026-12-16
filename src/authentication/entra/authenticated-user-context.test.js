@@ -27,8 +27,23 @@ describe('#createAuthenticatedUserContext', () => {
     expect(Object.keys(result.user)).toEqual(['userId', 'kind', 'clientId'])
   })
 
+  test('Should attach the supplied role ids to a frozen staff context only', () => {
+    const staff = createAuthenticatedUserContext(
+      { oid: GUID, roles: ['ignored-claim'] },
+      'oid',
+      'staff',
+      ['HelplineTeam']
+    ).user
+    const user = createAuthenticatedUserContext({ oid: GUID }, 'oid', 'user', [
+      'HelplineTeam'
+    ]).user
+
+    expect(staff.roles).toEqual(['HelplineTeam'])
+    expect(Object.isFrozen(staff.roles)).toBe(true)
+    expect(Object.hasOwn(user, 'roles')).toBe(false)
+  })
+
   test.each([
-    ['azp', { azp: 'client-a' }, 'client-a'],
     ['appid when azp is absent', { appid: 'client-b' }, 'client-b'],
     ['azp in preference to appid', { azp: 'a', appid: 'b' }, 'a'],
     ['null when neither is present', {}, null],

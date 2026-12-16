@@ -58,21 +58,26 @@ function readClientId(claims) {
  * Builds the minimal immutable authenticated-user context from the claims of a fully validated token.
  * Uses exactly the configured identity claim - there is no fallback claim - and fails for a missing,
  * null, non-string, multi-valued, empty, whitespace, over-long or malformed value. Apart from the bounded
- * client registration id (`clientId`), nothing else from the token (claims, roles, scopes, token) is
- * copied.
+ * client registration id (`clientId`) and, for staff only, the separately validated role ids, nothing else
+ * from the token (claims, scopes, token) is copied.
  *
  * `kind` is the kind of the trusted tenant that validated the token (`user` by default); it is never read
  * from the claims.
  *
+ * A `staff` context additionally carries `roles`: the already-validated plain role ids extracted from the
+ * token by the caller (see `extractStaffRoles`). A `user` context never carries roles.
+ *
  * @param {Readonly<Record<string, unknown>>} validatedClaims claims returned by a successful validation
  * @param {string | null} userIdClaim the configured `entra.userIdClaim`
  * @param {'user' | 'staff'} [kind] the validating tenant's kind
- * @returns {{ ok: true, user: Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null }> } | { ok: false, reason: string }}
+ * @param {ReadonlyArray<string>} [staffRoles] validated role ids; used only for a `staff` caller
+ * @returns {{ ok: true, user: Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null, roles?: ReadonlyArray<string> }> } | { ok: false, reason: string }}
  */
 export function createAuthenticatedUserContext(
   validatedClaims,
   userIdClaim,
-  kind = CallerKind.USER
+  kind = CallerKind.USER,
+  staffRoles = []
 ) {
   if (!Object.values(CallerKind).includes(kind)) {
     return failure(UserContextFailure.INVALID_CALLER_KIND)
@@ -97,7 +102,10 @@ export function createAuthenticatedUserContext(
   const user = Object.freeze({
     userId: value,
     kind,
-    clientId: readClientId(validatedClaims)
+    clientId: readClientId(validatedClaims),
+    ...(kind === CallerKind.STAFF && {
+      roles: Object.freeze([...staffRoles])
+    })
   })
   trustedContexts.add(user)
 
@@ -120,7 +128,7 @@ export function isAuthenticatedUserContext(value) {
  * Never reads a body, query, route parameter, header or cookie.
  *
  * @param {import('@hapi/hapi').Request} request
- * @returns {Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null }> | null}
+ * @returns {Readonly<{ userId: string, kind: 'user' | 'staff', clientId: string | null, roles?: ReadonlyArray<string> }> | null}
  */
 export function getAuthenticatedUser(request) {
   const { auth } = request

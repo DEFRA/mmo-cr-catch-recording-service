@@ -173,6 +173,16 @@ function checkEntra(errors, entra, { allowHttp }) {
     )
   }
 
+  if (
+    isPresent(entra.staffRolesClaim) &&
+    (!isNonEmptyString(entra.staffRolesClaim) ||
+      !CLAIM_NAME_PATTERN.test(entra.staffRolesClaim))
+  ) {
+    errors.push(
+      'entra.staffRolesClaim must be a single claim name without whitespace or wildcard characters'
+    )
+  }
+
   checkAllowedAlgorithms(errors, entra.allowedAlgorithms)
 
   const refreshValid = checkPositiveInteger(

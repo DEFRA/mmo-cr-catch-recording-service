@@ -6,13 +6,19 @@ import { requestTracing } from '#/plugins/request-tracing.js'
 import { ENTRA_AUTH_STRATEGY } from './entra-auth-strategy.js'
 import { entraAuthenticationScheme } from './entra-authentication-scheme.js'
 
-async function createServer({ validate, userIdClaim = 'oid', telemetry }) {
+async function createServer({
+  validate,
+  userIdClaim = 'oid',
+  staffRolesClaim,
+  telemetry
+}) {
   const server = Hapi.server()
   await server.register([requestTracing, errorMapping])
   server.auth.scheme(ENTRA_AUTH_STRATEGY, entraAuthenticationScheme)
   server.auth.strategy(ENTRA_AUTH_STRATEGY, ENTRA_AUTH_STRATEGY, {
     validator: { validate },
     userIdClaim,
+    staffRolesClaim,
     telemetry
   })
   server.route({
@@ -178,5 +184,127 @@ describe('#entraAuthenticationScheme telemetry', () => {
 
     expect((await get(ok)).statusCode).toBe(200)
     expect((await get(bad)).statusCode).toBe(401)
+  })
+})
+
+describe('#entraAuthenticationScheme staff roles', () => {
+  const setup = () => {
+    const logs = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() }
+    const metrics = {
+      counter: vi.fn(async () => {}),
+      millis: vi.fn(async () => {})
+    }
+    return {
+      logs,
+      metrics,
+      telemetry: createSecurityTelemetry({ logger: logs, metrics })
+    }
+  }
+  const validation = (claims, kind) => async () => ({
+    ok: true,
+    kind,
+    claims: Object.freeze({ oid: 'staff-abc', ...claims })
+  })
+  const rolesOf = async (server) => {
+    server.route({
+      method: 'GET',
+      path: '/who',
+      options: { auth: ENTRA_AUTH_STRATEGY },
+      handler: (request) => ({ roles: request.auth.credentials.roles ?? null })
+    })
+    const response = await server.inject({
+      url: '/who',
+      headers: { authorization: 'Bearer secret-token-value' }
+    })
+    return response.result.roles
+  }
+
+  test('Should extract and log the staff roles as counts only, never the role values', async () => {
+    const { telemetry, logs, metrics } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: validation({ roles: ['HelplineTeam', 'bad role'] }, 'staff')
+    })
+
+    expect(await rolesOf(server)).toEqual(['HelplineTeam'])
+
+    expect(logs.debug).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'auth.staff-roles',
+        outcome: 'extracted',
+        roleSource: 'access-token',
+        receivedRoleCount: 2,
+        roleCount: 1,
+        rejectedRoleCount: 1
+      }),
+      expect.stringContaining('1 accepted, 1 rejected of 2 received')
+    )
+    expect(metrics.counter).toHaveBeenCalledWith(
+      'authStaffRoleExtractions',
+      1,
+      {
+        outcome: 'extracted'
+      }
+    )
+    expect(JSON.stringify(logs.debug.mock.calls)).not.toMatch(
+      /HelplineTeam|staff-abc|secret-token/
+    )
+  })
+
+  test('Should still authenticate a staff token with no roles claim, with no roles and an info log', async () => {
+    const { telemetry, logs } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: validation({}, 'staff')
+    })
+
+    expect(await rolesOf(server)).toEqual([])
+    expect(logs.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'auth.staff-roles',
+        outcome: 'missing'
+      }),
+      expect.any(String)
+    )
+  })
+
+  test('Should warn when the staff roles claim is not an array', async () => {
+    const { telemetry, logs } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: validation({ roles: 'HelplineTeam' }, 'staff')
+    })
+
+    expect(await rolesOf(server)).toEqual([])
+    expect(logs.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'auth.staff-roles',
+        outcome: 'invalid-type'
+      }),
+      expect.any(String)
+    )
+  })
+
+  test('Should read the roles from the configured claim name', async () => {
+    const server = await createServer({
+      validate: validation({ groups: ['Observer'], roles: ['Other'] }, 'staff'),
+      staffRolesClaim: 'groups'
+    })
+
+    expect(await rolesOf(server)).toEqual(['Observer'])
+  })
+
+  test('Should never read or log roles for a customer (user) token', async () => {
+    const { telemetry, logs } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: validation({ roles: ['HelplineTeam'] }, 'user')
+    })
+
+    expect(await rolesOf(server)).toBeNull()
+    const events = [...logs.debug.mock.calls, ...logs.info.mock.calls].map(
+      ([fields]) => fields.event
+    )
+    expect(events).not.toContain('auth.staff-roles')
   })
 })

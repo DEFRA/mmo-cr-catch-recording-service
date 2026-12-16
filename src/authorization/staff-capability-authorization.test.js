@@ -11,11 +11,9 @@ import { createUserRoleCache } from './user-role-cache.js'
 import { SnapshotState } from './role-definitions-cache.js'
 
 const SUBJECT = '0a1b2c3d-0000-4000-8000-00000000000a'
-const staff = createAuthenticatedUserContext(
-  { oid: SUBJECT },
-  'oid',
-  'staff'
-).user
+const staffWith = (...roles) =>
+  createAuthenticatedUserContext({ oid: SUBJECT }, 'oid', 'staff', roles).user
+const staff = staffWith('HelplineTeam')
 const fisher = createAuthenticatedUserContext(
   { oid: SUBJECT },
   'oid',
@@ -48,7 +46,7 @@ const DEFINITIONS = Object.freeze({
   ])
 })
 
-function createHarness(roleIds) {
+function createHarness(roleIds = []) {
   const userRoleCache = {
     getUserRoles: vi.fn(async () => ({
       ok: true,
@@ -70,24 +68,67 @@ function createHarness(roleIds) {
     logger: { debug: vi.fn(), warn: vi.fn() }
   })
 
-  return { authorizer, userRoleCache }
+  return { authorizer, userRoleCache, roleDefinitionsCache }
 }
 
 describe('#createCapabilityAuthorizer for staff callers', () => {
-  test('Should allow a staff caller a granted admin capability regardless of the placeholder vessel part', async () => {
-    const { authorizer } = createHarness(['admin--HelplineTeam'])
+  test('Should allow a staff caller a granted admin capability from the token roles, without a User Profile lookup', async () => {
+    const { authorizer, userRoleCache } = createHarness()
 
     const decision = await authorizer.authorize(staff, AdminCapability.READ)
 
     expect(decision).toMatchObject({
       outcome: AuthorizationOutcome.ALLOWED,
-      callerKind: 'staff'
+      callerKind: 'staff',
+      roleSource: 'access-token'
     })
     expect(decision.grantedVesselIds).toEqual([])
+    expect(userRoleCache.getUserRoles).not.toHaveBeenCalled()
+  })
+
+  test('Should deny a staff caller with no token roles without loading role definitions', async () => {
+    const { authorizer, roleDefinitionsCache } = createHarness()
+
+    await expect(
+      authorizer.authorize(staffWith(), AdminCapability.READ)
+    ).resolves.toMatchObject({
+      outcome: AuthorizationOutcome.DENIED,
+      reason: DenialReason.NO_ASSIGNED_ROLES,
+      roleSource: 'access-token'
+    })
+    expect(roleDefinitionsCache.getRoleDefinitions).not.toHaveBeenCalled()
+  })
+
+  test('Should treat a vessel-scoped role as an unknown staff role', async () => {
+    const { authorizer } = createHarness()
+
+    await expect(
+      authorizer.authorize(
+        staffWith('admin--HelplineTeam'),
+        AdminCapability.READ
+      )
+    ).resolves.toMatchObject({
+      outcome: AuthorizationOutcome.DENIED,
+      reason: DenialReason.ALL_ASSIGNED_ROLES_UNKNOWN
+    })
+  })
+
+  test('Should allow when any one of several token roles grants the capability', async () => {
+    const { authorizer } = createHarness()
+
+    await expect(
+      authorizer.authorize(
+        staffWith('Unknown', 'Observer', 'HelplineTeam'),
+        AdminCapability.AMEND
+      )
+    ).resolves.toMatchObject({
+      outcome: AuthorizationOutcome.ALLOWED,
+      unknownRoleCount: 1
+    })
   })
 
   test('Should ignore a vessel supplied for a staff caller: staff are never vessel scoped', async () => {
-    const { authorizer } = createHarness(['admin--HelplineTeam'])
+    const { authorizer } = createHarness()
 
     const decision = await authorizer.authorize(staff, AdminCapability.AMEND, {
       vesselId: 'SOME-OTHER-VESSEL'
@@ -97,7 +138,7 @@ describe('#createCapabilityAuthorizer for staff callers', () => {
   })
 
   test('Should deny a staff caller an admin capability that no role definition grants', async () => {
-    const { authorizer } = createHarness(['admin--HelplineTeam'])
+    const { authorizer } = createHarness()
 
     await expect(
       authorizer.authorize(staff, AdminCapability.EXPORT)
@@ -108,10 +149,13 @@ describe('#createCapabilityAuthorizer for staff callers', () => {
   })
 
   test('Should deny a staff caller whose assigned roles are all unrecognised, failing closed', async () => {
-    const { authorizer } = createHarness(['unscoped', 'a--b--c'])
+    const { authorizer } = createHarness()
 
     await expect(
-      authorizer.authorize(staff, AdminCapability.READ)
+      authorizer.authorize(
+        staffWith('UnknownRole', 'AnotherUnknown'),
+        AdminCapability.READ
+      )
     ).resolves.toMatchObject({
       outcome: AuthorizationOutcome.DENIED,
       reason: DenialReason.ALL_ASSIGNED_ROLES_UNKNOWN
@@ -119,10 +163,10 @@ describe('#createCapabilityAuthorizer for staff callers', () => {
   })
 
   test('Should deny a staff caller with a known role that does not grant the capability', async () => {
-    const { authorizer } = createHarness(['admin--Observer'])
+    const { authorizer } = createHarness()
 
     await expect(
-      authorizer.authorize(staff, AdminCapability.READ)
+      authorizer.authorize(staffWith('Observer'), AdminCapability.READ)
     ).resolves.toMatchObject({
       outcome: AuthorizationOutcome.DENIED,
       reason: DenialReason.CAPABILITY_NOT_GRANTED
@@ -130,7 +174,7 @@ describe('#createCapabilityAuthorizer for staff callers', () => {
   })
 
   test('Should deny a staff caller every fisher capability even when a role grants it, without a role lookup', async () => {
-    const { authorizer, userRoleCache } = createHarness(['admin--HelplineTeam'])
+    const { authorizer, userRoleCache } = createHarness()
 
     for (const capability of Object.values(Capability)) {
       await expect(
