@@ -29,7 +29,6 @@ const UK_PHONES = [
   /\b0\d{4}[ -]\d{6}\b/g,
   /\b0\d{4}[ -]\d{3}[ -]\d{3}\b/g
 ]
-const TRAILING_PUNCTUATION = /[.-]+$/
 
 // An email match can swallow a sentence's closing full stop; keep it outside the redaction. A URI whose
 // credentials were already masked (`scheme://REDACTED@host`) is left as it is.
@@ -37,8 +36,11 @@ function redactEmail(match) {
   if (match.startsWith(`${REDACTED}@`)) {
     return match
   }
-  const trailing = TRAILING_PUNCTUATION.exec(match)?.[0] ?? ''
-  return `${REDACTED_EMAIL}${trailing}`
+  let end = match.length
+  while (end > 0 && '.-'.includes(match[end - 1])) {
+    end--
+  }
+  return `${REDACTED_EMAIL}${match.slice(end)}`
 }
 
 /**
