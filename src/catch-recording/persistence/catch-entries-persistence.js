@@ -125,6 +125,7 @@ export async function syncCatchEntriesForRecord(db, { recordId, entries }) {
     logDebug({
       journey: LOG_JOURNEY,
       entity: LOG_ENTITY,
+      reference: recordId,
       fn: 'syncCatchEntriesForRecord',
       message: SUCCESS,
       data: { written: entries.length, removed: stale.deletedCount }
@@ -135,6 +136,7 @@ export async function syncCatchEntriesForRecord(db, { recordId, entries }) {
     logError({
       journey: LOG_JOURNEY,
       entity: LOG_ENTITY,
+      reference: recordId,
       fn: 'syncCatchEntriesForRecord',
       message: FAILURE,
       error

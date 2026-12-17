@@ -30,10 +30,25 @@ describe('#startServer', () => {
 
   describe('When server start fails', () => {
     test('Should log failed startup message', async () => {
-      createServerSpy.mockRejectedValue(new Error('Server failed to start'))
+      createServerSpy.mockRejectedValueOnce(new Error('Server failed to start'))
 
       await expect(startServerImport.startServer()).rejects.toThrow(
         'Server failed to start'
+      )
+    })
+
+    test('Should log a FAILURE and rethrow when the server cannot start', async () => {
+      const startError = new Error('Port in use')
+      const logger = { error: vi.fn() }
+      createServerSpy.mockResolvedValueOnce({
+        logger,
+        start: vi.fn().mockRejectedValue(startError)
+      })
+
+      await expect(startServerImport.startServer()).rejects.toBe(startError)
+      expect(logger.error).toHaveBeenCalledWith(
+        { err: expect.any(Error) },
+        '[SERVICE-LIFECYCLE][SERVER][startServer][FAILURE][Error][Port in use]'
       )
     })
   })

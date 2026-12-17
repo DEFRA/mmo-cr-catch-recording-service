@@ -41,16 +41,21 @@ export function isAuditOutboxEnabled() {
   return state.enabled
 }
 
-function reportEnqueueFailure(error, eventId) {
+function recordReferenceOf(event) {
+  return event?.recordReference?.display ?? event?.recordReference?.id
+}
+
+function reportEnqueueFailure(error, event) {
   if (!state.logger) {
     return
   }
   logError({
     journey: LOG_JOURNEY,
     entity: LOG_ENTITY,
+    reference: recordReferenceOf(event),
     fn: 'reportEnqueueFailure',
     message: 'ENQUEUE-FAILED',
-    data: { eventId },
+    data: { eventId: event?.eventId },
     error,
     logger: state.logger
   })
@@ -86,6 +91,7 @@ export async function enqueueAuditEvent(db, event, now = new Date()) {
     logDebug({
       journey: LOG_JOURNEY,
       entity: LOG_ENTITY,
+      reference: recordReferenceOf(event),
       fn: 'enqueueAuditEvent',
       message: SUCCESS,
       data: { eventId: event?.eventId }
@@ -95,7 +101,7 @@ export async function enqueueAuditEvent(db, event, now = new Date()) {
     if (error?.code === DUPLICATE_KEY_ERROR_CODE) {
       return true
     }
-    reportEnqueueFailure(error, event?.eventId)
+    reportEnqueueFailure(error, event)
     return false
   }
 }
@@ -147,7 +153,10 @@ export async function enqueueLifecycleAuditEvent(db, historyDocument) {
 
     return event ? await enqueueAuditEvent(db, event) : false
   } catch (error) {
-    reportEnqueueFailure(error, historyDocument?._id?.toString?.())
+    reportEnqueueFailure(error, {
+      eventId: historyDocument?._id?.toString?.(),
+      recordReference: { id: historyDocument?.catchRecordId }
+    })
     return false
   }
 }
