@@ -90,13 +90,13 @@ const EVENTS = Object.freeze({
     dimensions: ['outcome']
   },
   'user-profile.request': {
-    log: ['AUTHORIZATION', 'USER-PROFILE', 'request'],
+    log: ['AUTHORIZATION', 'PROFILE-SERVICE', 'request'],
     counter: 'authUserProfileRequests',
     millis: 'authUserProfileRequestMs',
     dimensions: ['operation', 'outcome']
   },
   'user-profile.retry': {
-    log: ['AUTHORIZATION', 'USER-PROFILE', 'attemptWithRetries'],
+    log: ['AUTHORIZATION', 'PROFILE-SERVICE', 'attemptWithRetries'],
     message: 'RETRY',
     counter: 'authUserProfileRetries',
     dimensions: ['operation']
@@ -122,7 +122,7 @@ const EVENTS = Object.freeze({
 const CACHE_EVENT_PREFIXES = Object.freeze({
   'user-role-cache.': {
     counter: 'authUserRoleCacheEvents',
-    log: ['AUTHORIZATION', 'USER-ROLE-CACHE', 'getUserRoles']
+    log: ['AUTHORIZATION', 'ROLE-ASSIGNMENT-CACHE', 'getUserRoles']
   },
   'role-definitions-cache.': {
     counter: 'authRoleDefinitionsCacheEvents',
@@ -205,6 +205,22 @@ function metricsFor(safe) {
   return { ...definition, dimensions }
 }
 
+// Message-only key names that CDP's `user…` obfuscation would otherwise mask (the structured field is unchanged).
+const MESSAGE_KEY_ALIASES = Object.freeze({
+  userRoleCacheState: 'roleAssignmentCacheState'
+})
+
+function buildMessageData(safe) {
+  const data = {}
+  for (const [name, value] of Object.entries(safe)) {
+    if (!NON_DATA_FIELDS.has(name)) {
+      data[MESSAGE_KEY_ALIASES[name] ?? name] =
+        name === 'durationMs' ? Math.round(Number(value)) : value
+    }
+  }
+  return data
+}
+
 /**
  * Builds the `[JOURNEY][REFERENCE][ENTITY][FN][MESSAGE][DATA]` message from already-sanitised fields only.
  * Any caller-supplied free text is ignored, so a message can never carry a token, identifier or error text.
@@ -231,12 +247,7 @@ function buildMessage(safe) {
     message = 'EVENT'
   }
 
-  const data = {}
-  for (const [name, value] of Object.entries(safe)) {
-    if (!NON_DATA_FIELDS.has(name)) {
-      data[name] = name === 'durationMs' ? Math.round(Number(value)) : value
-    }
-  }
+  const data = buildMessageData(safe)
 
   return formatLogMessage({
     journey,

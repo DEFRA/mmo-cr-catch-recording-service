@@ -289,17 +289,17 @@ describe('#createSecurityTelemetry traceable log messages', () => {
     [
       'user-profile.request',
       { operation: 'roles', outcome: 'success' },
-      '[AUTHORIZATION][USER-PROFILE][request][SUCCESS][{"operation":"roles"}]'
+      '[AUTHORIZATION][PROFILE-SERVICE][request][SUCCESS][{"operation":"roles"}]'
     ],
     [
       'user-profile.retry',
       { operation: 'roles', attempt: 2 },
-      '[AUTHORIZATION][USER-PROFILE][attemptWithRetries][RETRY][{"operation":"roles","attempt":2}]'
+      '[AUTHORIZATION][PROFILE-SERVICE][attemptWithRetries][RETRY][{"operation":"roles","attempt":2}]'
     ],
     [
       'user-role-cache.hit',
       { correlationId: 'c-1' },
-      '[AUTHORIZATION][USER-ROLE-CACHE][getUserRoles][HIT]'
+      '[AUTHORIZATION][ROLE-ASSIGNMENT-CACHE][getUserRoles][HIT]'
     ],
     [
       'role-definitions-cache.refresh-failed',
@@ -310,6 +310,11 @@ describe('#createSecurityTelemetry traceable log messages', () => {
       'authorization.decision',
       { outcome: 'allowed', capability: 'catch-record.read' },
       '[AUTHORIZATION][CAPABILITY][authorize][ALLOWED][{"capability":"catch-record.read"}]'
+    ],
+    [
+      'authorization.decision',
+      { outcome: 'allowed', userRoleCacheState: 'hit' },
+      '[AUTHORIZATION][CAPABILITY][authorize][ALLOWED][{"roleAssignmentCacheState":"hit"}]'
     ],
     [
       'authorization.missing-mapping',

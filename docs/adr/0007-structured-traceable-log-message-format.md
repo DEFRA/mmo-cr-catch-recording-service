@@ -58,3 +58,6 @@ caller-supplied free text is ignored. Identifiers are never logged: the only ref
 (see ADR 0008). Never logged: tokens, `Authorization` headers, cookies, JWT claims (email, name, upn, preferred username),
 `oid`/`sub`/user ids, tenant id, role ids, vessel ids, user-profile bodies, `kid`/key material, IP addresses, and raw error
 objects or messages.
+
+See [ADR 0009](./0009-cdp-safe-log-messages.md) for how messages are kept safe from CDP log obfuscation and how
+personal data is redacted from errors.
