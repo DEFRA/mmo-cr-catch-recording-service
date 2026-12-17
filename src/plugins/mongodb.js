@@ -48,7 +48,7 @@ export const mongoDb = {
           entity: LOG_ENTITY,
           fn: 'register',
           message: SUCCESS,
-          data: { databaseName },
+          data: { database: databaseName },
           logger: server.logger
         })
       } catch (error) {

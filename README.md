@@ -327,6 +327,15 @@ Never log tokens, Authorization headers, emails, names, addresses or request bod
 [ADR 0007](docs/adr/0007-structured-traceable-log-message-format.md); the Catch Record reference is the only
 vessel-derived value allowed in logs per [ADR 0008](docs/adr/0008-exception-log-catch-record-reference.md).
 
+Messages are made safe from CDP's log obfuscation, so they reach OpenSearch intact
+([ADR 0009](docs/adr/0009-cdp-safe-log-messages.md)):
+
+- Avoid these words in tokens and data keys: `user`, `name`, `address`, `street`, `postcode`, `pass`, `card`,
+  `registration`, `driving`, `passport` and `birth`.
+- Values we cannot rename are de-vowelled where CDP would mask them (`USER_CREATED` becomes `USR_CREATED`).
+- Email addresses and UK phone numbers are redacted.
+- MongoDB driver errors are logged with their name and code only.
+
 ## Docker
 
 Build:

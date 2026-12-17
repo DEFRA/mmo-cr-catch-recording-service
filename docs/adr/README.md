@@ -22,3 +22,4 @@ using the next sequential number.
 
 - [0007 Structured traceable log message format](./0007-structured-traceable-log-message-format.md)
 - [0008 Exception: log the Catch Record reference](./0008-exception-log-catch-record-reference.md)
+- [0009 CDP-safe log messages and personal data redaction](./0009-cdp-safe-log-messages.md)

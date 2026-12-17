@@ -8,7 +8,7 @@ const mockLogger = vi.hoisted(() => ({
 }))
 vi.mock('./logger.js', () => ({ createLogger: () => mockLogger }))
 
-const { formatLogMessage, logInfo, logWarn, logDebug, logError } =
+const { formatLogMessage, logInfo, logWarn, logDebug, logError, toSafeError } =
   await import('./trace-log.js')
 
 const base = {
@@ -120,5 +120,66 @@ describe('log functions', () => {
       }
     }
     expect(() => logInfo({ ...base, logger })).not.toThrow()
+  })
+})
+
+describe('CDP-safe output', () => {
+  test('makes the formatted message safe from CDP obfuscation', () => {
+    expect(
+      formatLogMessage({
+        journey: 'USER-PROFILE',
+        entity: 'USER',
+        fn: 'listUsers'
+      })
+    ).toBe('[USR-PROFILE][USR][listUsers]')
+  })
+
+  test('redacts MongoDB driver errors to their name and code', () => {
+    const driverError = Object.assign(
+      new Error('E11000 dup key: { email: "jane@example.com" }'),
+      { name: 'MongoServerError', code: 11000 }
+    )
+
+    logError({ ...base, error: driverError })
+
+    const [fields, message] = mockLogger.error.mock.calls.at(-1)
+    expect(fields.err).not.toBe(driverError)
+    expect(fields.err).toMatchObject({
+      name: 'MongoServerError',
+      code: 11000,
+      message: 'MongoDB error (details redacted)'
+    })
+    expect(fields.err.stack).not.toContain('jane@example.com')
+    expect(message).toBe(
+      '[J][R][E][f][M][11000][MongoDB error (details redacted)]'
+    )
+  })
+
+  test('redacts email addresses from any other error', () => {
+    const error = Object.assign(new Error('No account for jane@example.com'), {
+      code: 'NOT_FOUND'
+    })
+
+    const safe = toSafeError(error)
+
+    expect(safe).not.toBe(error)
+    expect(safe).toMatchObject({
+      name: 'Error',
+      code: 'NOT_FOUND',
+      message: 'No account for REDACTED-EMAIL'
+    })
+    expect(safe.stack).not.toContain('jane@example.com')
+  })
+
+  test('returns errors without personal data and non-errors unchanged', () => {
+    const error = new Error('plain failure')
+    const stacklessError = Object.assign(new Error('plain'), {
+      stack: undefined
+    })
+
+    expect(toSafeError(error)).toBe(error)
+    expect(toSafeError(stacklessError)).toBe(stacklessError)
+    expect(toSafeError('not an error')).toBe('not an error')
+    expect(toSafeError(undefined)).toBeUndefined()
   })
 })
