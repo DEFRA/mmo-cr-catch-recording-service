@@ -8,52 +8,52 @@
  */
 const CDP_MESSAGE_PATTERN_SOURCES = [
   [
-    '(?:^|\\s)[A-Za-z0-9+_.-]+@(?:[A-Za-z0-9-]+\\.){1,20}[A-Za-z]{2,24}(?=$|\\s)',
+    String.raw`(?:^|\s)[A-Za-z0-9+_.-]+@(?:[A-Za-z0-9-]+\.){1,20}[A-Za-z]{2,24}(?=$|\s)`,
     'g'
   ],
   [
-    '(password|Password|pass|PASSWORD)[=: ]*[a-zA-Z0-9\\*\\.!@#$%\\^&()"\\\'\\{\\}\\[\\]\\:;<>,\\?\\/\\~_\\+-=\\|\\-]{4,32}',
+    String.raw`(password|Password|pass|PASSWORD)[=: ]*[a-zA-Z0-9\*\.!@#$%\^&()"\'\{\}\[\]\:;<>,\?\/\~_\+-=\|\-]{4,32}`,
     'g'
   ],
-  ['(username|user|USER|USERNAME).{0,10}[A-Za-z0-9_.-]{2,24}', 'g'],
+  [String.raw`(username|user|USER|USERNAME).{0,10}[A-Za-z0-9_.-]{2,24}`, 'g'],
   [
-    "\\b(?:[A-Za-z0-9][A-Za-z0-9.'\\- ]{1,80},\\s*){1,20}[A-Z]{1,2}\\d[A-Z\\d]?\\s?\\d[A-Z]{2}\\b",
+    String.raw`\b(?:[A-Za-z0-9][A-Za-z0-9.'\- ]{1,80},\s*){1,20}[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b`,
     'gi'
   ],
   [
-    '(card|credit_card|credit-card|card_number|visa|mastercard|CARD|CREDIT_CARD|VISA|MASTERCARD|Card|CardNumber).{0,5}(\\d{4}[\\s\\-\\.]?){3}\\d{4}',
+    String.raw`(card|credit_card|credit-card|card_number|visa|mastercard|CARD|CREDIT_CARD|VISA|MASTERCARD|Card|CardNumber).{0,5}(\d{4}[\s\-\.]?){3}\d{4}`,
     'g'
   ],
   [
-    '(registration_number|registration-number|REGISTRATION_NUMBER|REGISTRATION-NUMBER|vehicle_registration|vehicle-registration|VEHICLE_REGISTRATION|VEHICLE-REGISTRATION|car_registration|car-registration|CAR_REGISTRATION|CAR-REGISTRATION|number_plate|NumberPlate|NUMBER_PLATE|NUMBER-PLATE).{0,5}([A-Z]{2}[0-9]{2}[A-Z]{3}|[a-z]{2}[0-9]{2}[a-z]{3})',
+    String.raw`(registration_number|registration-number|REGISTRATION_NUMBER|REGISTRATION-NUMBER|vehicle_registration|vehicle-registration|VEHICLE_REGISTRATION|VEHICLE-REGISTRATION|car_registration|car-registration|CAR_REGISTRATION|CAR-REGISTRATION|number_plate|NumberPlate|NUMBER_PLATE|NUMBER-PLATE).{0,5}([A-Z]{2}[0-9]{2}[A-Z]{3}|[a-z]{2}[0-9]{2}[a-z]{3})`,
     'g'
   ],
-  ['\\b0[1-9][0-9]{9,10}\\b', 'g'],
-  ['\\+44\\s?7\\d{3}\\s?\\d{6}\\b', 'g'],
+  [String.raw`\b0[1-9][0-9]{9,10}\b`, 'g'],
+  [String.raw`\+44\s?7\d{3}\s?\d{6}\b`, 'g'],
   [
-    '(drivinglicense|driving_license|driving|DRIVING_LICENSE|DrivingLicense).{0,10}[\\w9]{5}\\d{6}[\\w]{2}\\d{1}[\\w]{2}',
-    'g'
-  ],
-  [
-    '(passport|Passport|PASSPORT|passport_number|PASSPORT_NUMBER).{0,10}\\d{9}',
+    String.raw`(drivinglicense|driving_license|driving|DRIVING_LICENSE|DrivingLicense).{0,10}[\w9]{5}\d{6}[\w]{2}\d{1}[\w]{2}`,
     'g'
   ],
   [
-    '(surname|lastname|firstname|name|Surname|Lastname|Firstname|Name|FirstName|LastName|SURNAME|LASTNAME|FIRSTNAME|NAME).{0,10}[A-Za-z]{2,24}',
-    'g'
-  ],
-  ['(street|Street|STREET).{0,10}?[A-Za-z0-9\\s,.-]{3,50}', 'g'],
-  ['(address|Address|ADDRESS).{0,10}?[A-Za-z0-9\\s,.-]{5,100}', 'g'],
-  [
-    '(postalcode|PostalCode|Postcode|PostCode|postal_code|POSTAL_CODE|POSTALCODE|postcode|POSTCODE).{0,10}[A-Z0-9\\s]{3,10}',
+    String.raw`(passport|Passport|PASSPORT|passport_number|PASSPORT_NUMBER).{0,10}\d{9}`,
     'g'
   ],
   [
-    '(birth|birthdate|birthday|dob|born|Born|DOB|Dob|DoB)\\W+(?:\\w+\\W+){0,5}?(?<REDACT>(\\d{4}|\\d{1,2})[\\/\\-]\\d{1,2}[\\/\\-](\\d{4}|\\d{1,2}))',
+    String.raw`(surname|lastname|firstname|name|Surname|Lastname|Firstname|Name|FirstName|LastName|SURNAME|LASTNAME|FIRSTNAME|NAME).{0,10}[A-Za-z]{2,24}`,
+    'g'
+  ],
+  [String.raw`(street|Street|STREET).{0,10}?[A-Za-z0-9\s,.-]{3,50}`, 'g'],
+  [String.raw`(address|Address|ADDRESS).{0,10}?[A-Za-z0-9\s,.-]{5,100}`, 'g'],
+  [
+    String.raw`(postalcode|PostalCode|Postcode|PostCode|postal_code|POSTAL_CODE|POSTALCODE|postcode|POSTCODE).{0,10}[A-Z0-9\s]{3,10}`,
     'g'
   ],
   [
-    '<[^>]*:?(FirstName|LastName|Name|Phone|Street|Address|PostalCode|eMail|firstname|lastname|name|phone|street|address|postalcode|email)[^>]*>([^<]+)</[^>]*>',
+    String.raw`(birth|birthdate|birthday|dob|born|Born|DOB|Dob|DoB)\W+(?:\w+\W+){0,5}?(?<REDACT>(\d{4}|\d{1,2})[\/\-]\d{1,2}[\/\-](\d{4}|\d{1,2}))`,
+    'g'
+  ],
+  [
+    String.raw`<[^>]*:?(FirstName|LastName|Name|Phone|Street|Address|PostalCode|eMail|firstname|lastname|name|phone|street|address|postalcode|email)[^>]*>([^<]+)</[^>]*>`,
     'g'
   ]
 ]
@@ -68,7 +68,8 @@ const VOCABULARY_PATTERNS = CDP_MESSAGE_PATTERNS.filter((pattern) =>
   /^\((username|surname|street|address|postalcode)\|/.test(pattern.source)
 )
 
-const EMAIL = /[A-Za-z0-9+_.-]+@(?:[A-Za-z0-9-]+\.){1,20}[A-Za-z]{2,24}/g
+// Bounded quantifiers keep the match linear (no super-linear backtracking).
+const EMAIL = /[\w+.-]{1,64}@[\w-]{1,63}\.[\w.-]{1,253}/g
 const UK_PHONES = [/\b0[1-9]\d{9,10}\b/g, /\+44\s?7\d{3}\s?\d{6}\b/g]
 const IDENTIFIER_CHAR = /[A-Za-z0-9_-]/
 const KEY_VALUE_FOLLOWS = /^["']?\s*[=:]/
