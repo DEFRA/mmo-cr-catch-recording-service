@@ -10,4 +10,19 @@ describe('#fail-action', () => {
       'Something terrible has happened!'
     )
   })
+
+  test('Should log only the error type and issue count, never the rejected input', () => {
+    const logger = { warn: vi.fn() }
+    const validationError = Object.assign(
+      new Error('"email" with value "jane@example.com" fails to match'),
+      { name: 'ValidationError', details: [{}, {}] }
+    )
+
+    expect(() => failAction({ logger }, {}, validationError)).toThrow(
+      validationError
+    )
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[REQUEST-VALIDATION][REQUEST][failAction][FAILURE][{"errorType":"ValidationError","issueCount":2}]'
+    )
+  })
 })

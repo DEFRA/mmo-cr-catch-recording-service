@@ -387,7 +387,6 @@ describe('#audit outbox (MongoDB integration)', () => {
 
       expect(result.alert).toBe(true)
       expect(logger.error).toHaveBeenCalledWith(
-        expect.anything(),
         expect.stringContaining('OLDEST-PENDING-OVER-THRESHOLD')
       )
       expect(metrics.counter).toHaveBeenCalledWith('AuditDeliveryFailures', 1)
