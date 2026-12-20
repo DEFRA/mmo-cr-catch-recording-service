@@ -1,4 +1,5 @@
 import { getTraceId } from '@defra/hapi-tracing'
+import { decodeJwt } from 'jose'
 
 import { tokenFailureCategory } from '#/authorization/security-telemetry.js'
 import {
@@ -7,6 +8,7 @@ import {
   StaffRolesOutcome
 } from '#/authorization/staff-roles-claim.js'
 import { entraAuthenticationError } from './authentication-error.js'
+import { extractBearerToken } from './bearer-token.js'
 import { createAuthenticatedUserContext } from './authenticated-user-context.js'
 import { CallerKind } from './entra-tenants.js'
 
@@ -18,6 +20,30 @@ const STAFF_ROLES_LOG_LEVELS = Object.freeze({
   [StaffRolesOutcome.EMPTY]: 'info',
   [StaffRolesOutcome.MISSING]: 'info'
 })
+
+/**
+ * Reads the unverified diagnostic claims of a token that decoded but failed validation, so the failure
+ * can be diagnosed. They are for logging only and are never used for any decision. Returns nothing when
+ * the token cannot be decoded.
+ */
+function readDiagnosticClaims(authorizationHeader) {
+  const extracted = extractBearerToken(authorizationHeader)
+  if (!extracted.ok) {
+    return undefined
+  }
+  try {
+    const { aud, iss, ver, appid, scp } = decodeJwt(extracted.token)
+    return {
+      aud: Array.isArray(aud) ? aud.join(' ') : aud,
+      iss,
+      ver,
+      appid,
+      scp
+    }
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Hapi custom authentication scheme backed by the Entra access-token validator. The only trusted input
@@ -49,10 +75,11 @@ export function entraAuthenticationScheme(_server, options) {
     now = () => performance.now()
   } = options
 
-  const report = (startedAt, outcome, reason, source) => {
+  const report = (startedAt, outcome, reason, source, claims) => {
     try {
       const durationMs = now() - startedAt
       const fields = {
+        ...claims,
         event: TOKEN_VALIDATION_EVENT,
         outcome,
         reason,
@@ -94,8 +121,8 @@ export function entraAuthenticationScheme(_server, options) {
     return extraction.roles
   }
 
-  const reject = (h, startedAt, reason, source) => {
-    report(startedAt, 'failure', tokenFailureCategory(reason), source)
+  const reject = (h, startedAt, reason, source, claims) => {
+    report(startedAt, 'failure', tokenFailureCategory(reason), source, claims)
     return h.unauthenticated(entraAuthenticationError(reason))
   }
 
@@ -104,7 +131,13 @@ export function entraAuthenticationScheme(_server, options) {
       const startedAt = now()
       const validation = await validator.validate(request.headers.authorization)
       if (!validation.ok) {
-        return reject(h, startedAt, validation.reason, validation.source)
+        return reject(
+          h,
+          startedAt,
+          validation.reason,
+          validation.source,
+          readDiagnosticClaims(request.headers.authorization)
+        )
       }
 
       const kind = validation.kind ?? CallerKind.USER

@@ -139,6 +139,62 @@ describe('#entraAuthenticationScheme telemetry', () => {
     }
   )
 
+  test('Should log aud, iss, ver, appid and scp of a decodable token that fails validation, never the token', async () => {
+    const { telemetry, logs } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: async () => ({
+        ok: false,
+        reason: 'INVALID_AUDIENCE',
+        source: 'credentials'
+      })
+    })
+    const encode = (value) =>
+      Buffer.from(JSON.stringify(value)).toString('base64url')
+    const token = `${encode({ alg: 'none' })}.${encode({
+      aud: 'api://wrong',
+      iss: 'https://login.example/tenant/v2.0',
+      ver: '2.0',
+      appid: 'app-1',
+      scp: 'read write',
+      oid: 'user-abc'
+    })}.sig`
+
+    const response = await server.inject({
+      url: '/p',
+      headers: { authorization: `Bearer ${token}` }
+    })
+
+    expect(response.statusCode).toBe(401)
+    expect(logs.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aud: 'api://wrong',
+        iss: 'https://login.example/tenant/v2.0',
+        ver: '2.0',
+        appid: 'app-1',
+        scp: 'read write'
+      }),
+      expect.stringContaining('api://wrong')
+    )
+    expect(JSON.stringify(logs.info.mock.calls)).not.toMatch(/user-abc|\.sig/)
+  })
+
+  test('Should not add claim fields when the token cannot be decoded', async () => {
+    const { telemetry, logs } = setup()
+    const server = await createServer({
+      telemetry,
+      validate: async () => ({
+        ok: false,
+        reason: 'MALFORMED_TOKEN',
+        source: 'credentials'
+      })
+    })
+
+    await get(server)
+
+    expect(logs.info.mock.calls[0][0]).not.toHaveProperty('iss')
+  })
+
   test('Should report an unusable identity claim as an identity-claim failure', async () => {
     const { telemetry, logs } = setup()
     const server = await createServer({
