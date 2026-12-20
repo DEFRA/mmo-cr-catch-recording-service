@@ -167,11 +167,35 @@ const isSafeValue = (value) =>
   (typeof value === 'number' && Number.isFinite(value)) ||
   (typeof value === 'string' && SAFE_TEXT.test(value))
 
+// Diagnostic claims of a decoded token whose validation failed. They are free text (URLs, space-separated
+// scopes), so they are stripped of control characters and truncated rather than held to SAFE_TEXT.
+const TOKEN_CLAIM_FIELDS = Object.freeze(['aud', 'iss', 'ver', 'appid', 'scp'])
+const MAX_CLAIM_LENGTH = 256
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g
+
+function sanitiseClaim(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value)
+  }
+  if (typeof value !== 'string') {
+    return undefined
+  }
+  const text = value.replace(CONTROL_CHARACTERS, '').slice(0, MAX_CLAIM_LENGTH)
+  return text.length > 0 ? text : undefined
+}
+
 function sanitise(fields) {
   const safe = {}
   for (const name of LOG_FIELDS) {
     if (isSafeValue(fields?.[name])) {
       safe[name] = fields[name]
+    }
+  }
+  for (const name of TOKEN_CLAIM_FIELDS) {
+    const claim = sanitiseClaim(fields?.[name])
+    if (claim !== undefined) {
+      safe[name] = claim
     }
   }
   return safe
