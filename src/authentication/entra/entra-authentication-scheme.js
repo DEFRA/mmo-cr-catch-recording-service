@@ -21,6 +21,40 @@ const STAFF_ROLES_LOG_LEVELS = Object.freeze({
   [StaffRolesOutcome.MISSING]: 'info'
 })
 
+function readStaffRoles(claims, staffRolesClaim, telemetry) {
+  const extraction = extractStaffRoles(claims, staffRolesClaim)
+  const fields = {
+    event: STAFF_ROLES_EVENT,
+    outcome: extraction.outcome,
+    roleSource: 'access-token',
+    receivedRoleCount: extraction.receivedRoleCount,
+    roleCount: extraction.roles.length,
+    rejectedRoleCount: extraction.rejectedRoleCount,
+    correlationId: getTraceId()
+  }
+  const level = STAFF_ROLES_LOG_LEVELS[extraction.outcome] ?? 'warn'
+  try {
+    telemetry?.[level]?.(fields)
+  } catch {
+    // telemetry is never allowed to alter the authentication outcome
+  }
+  return extraction.roles
+}
+
+function validationLogLevel(outcome, source) {
+  if (outcome === 'success') {
+    return 'debug'
+  }
+  if (source === 'internal') {
+    return 'error'
+  }
+  if (source === 'dependency') {
+    return 'warn'
+  }
+  // Expected credential failures are not errors and are logged below warning to limit flooding
+  return 'info'
+}
+
 /**
  * Reads the unverified diagnostic claims of a token that decoded but failed validation, so the failure
  * can be diagnosed. They are for logging only and are never used for any decision. Returns nothing when
@@ -86,39 +120,10 @@ export function entraAuthenticationScheme(_server, options) {
         correlationId: getTraceId(),
         durationMs
       }
-      if (outcome === 'success') {
-        telemetry?.debug(fields)
-      } else if (source === 'internal') {
-        telemetry?.error(fields)
-      } else if (source === 'dependency') {
-        telemetry?.warn(fields)
-      } else {
-        // Expected credential failures are not errors and are logged below warning to limit flooding
-        telemetry?.info(fields)
-      }
+      telemetry?.[validationLogLevel(outcome, source)](fields)
     } catch {
       // telemetry is never allowed to alter the authentication outcome
     }
-  }
-
-  const readStaffRoles = (claims) => {
-    const extraction = extractStaffRoles(claims, staffRolesClaim)
-    const fields = {
-      event: STAFF_ROLES_EVENT,
-      outcome: extraction.outcome,
-      roleSource: 'access-token',
-      receivedRoleCount: extraction.receivedRoleCount,
-      roleCount: extraction.roles.length,
-      rejectedRoleCount: extraction.rejectedRoleCount,
-      correlationId: getTraceId()
-    }
-    const level = STAFF_ROLES_LOG_LEVELS[extraction.outcome] ?? 'warn'
-    try {
-      telemetry?.[level]?.(fields)
-    } catch {
-      // telemetry is never allowed to alter the authentication outcome
-    }
-    return extraction.roles
   }
 
   const reject = (h, startedAt, reason, source, claims) => {
@@ -145,7 +150,9 @@ export function entraAuthenticationScheme(_server, options) {
         validation.claims,
         userIdClaim,
         kind,
-        kind === CallerKind.STAFF ? readStaffRoles(validation.claims) : []
+        kind === CallerKind.STAFF
+          ? readStaffRoles(validation.claims, staffRolesClaim, telemetry)
+          : []
       )
       if (!identity.ok) {
         report(startedAt, 'failure', 'identity-claim', 'credentials')
