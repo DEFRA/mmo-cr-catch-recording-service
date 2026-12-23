@@ -68,6 +68,58 @@ describe('#validateSubmissionReadiness', () => {
     }
   )
 
+  test('Should accept a gear with no measurements (empty characteristics)', async () => {
+    const draftWithoutMeasurements = {
+      ...newDraftExample,
+      gears: newDraftExample.gears.map((gear) => ({
+        ...gear,
+        characteristics: []
+      }))
+    }
+
+    const result = await validateSubmissionReadiness(draftWithoutMeasurements, {
+      referenceDataClient: buildReferenceDataClient(),
+      authenticationContext
+    })
+
+    expect(result).toEqual({ valid: true, issues: [] })
+  })
+
+  test('Should require a measurement for a gear whose reference definition has measurements', async () => {
+    const referenceDataClient = buildReferenceDataClient({
+      getGearById: vi.fn(async (id) => ({
+        id,
+        code: 'TBB',
+        name: 'Beam Trawl',
+        characteristics: [{ characteristicId: 'mesh-size', required: false }]
+      }))
+    })
+    const withoutMeasurements = {
+      ...newDraftExample,
+      gears: newDraftExample.gears.map((gear) => ({
+        ...gear,
+        characteristics: []
+      }))
+    }
+
+    const rejected = await validateSubmissionReadiness(withoutMeasurements, {
+      referenceDataClient,
+      authenticationContext
+    })
+    const accepted = await validateSubmissionReadiness(newDraftExample, {
+      referenceDataClient,
+      authenticationContext
+    })
+
+    expect(rejected.valid).toBe(false)
+    expect(rejected.issues).toContainEqual({
+      code: 'REQUIRED',
+      path: 'gears.0.characteristics',
+      message: 'At least one measurement is required for this gear'
+    })
+    expect(accepted).toEqual({ valid: true, issues: [] })
+  })
+
   test.each(Object.entries({ submittedExample, completeExample }))(
     'Should reject the lifecycle-ineligible %s fixture with INELIGIBLE_TRANSITION',
     async (_name, fixture) => {

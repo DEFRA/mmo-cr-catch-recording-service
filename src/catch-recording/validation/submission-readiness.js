@@ -32,7 +32,8 @@ import {
  *    in-progress gear must never pass complete-validation).
  * 5. Submission-time reference-data revalidation (vessel, ports, gears, statistical areas, species) -
  *    the one asynchronous dimension, composed last and only once the record is structurally safe to
- *    walk.
+ *    walk. For a gear whose reference definition has measurements, at least one supplied measurement
+ *    (characteristic) is also required; a gear with no measurements skips that check.
  *
  * Framework-neutral except for its dependency on the already framework-neutral `reference-data` module
  * (no Hapi, Boom, Joi, or MongoDB import anywhere in this file or anything it imports). Never touches
@@ -96,8 +97,8 @@ function validateLifecycleEligibility(catchRecord) {
 }
 
 /**
- * Per-gear completeness (Step 26's approved bar: at least one characteristic, exactly one
- * statistical area, at least one species caught, and at least one weight value per species) is a
+ * Per-gear completeness (Step 26's approved bar: exactly one statistical area, at least one
+ * species caught, and at least one weight value per species) is a
  * mandatory dimension of submission readiness - an incomplete gear must never pass complete-validation,
  * even though it is perfectly valid for an in-progress section save (Step 20/21). Reuses
  * `isGearComplete` exactly rather than re-implementing the completeness bar a second time.
@@ -211,17 +212,18 @@ async function validatePortReference({
 }
 
 async function validateGearReference({
-  gear,
+  gearAssociation,
   path,
   referenceDataClient,
   correlationId,
   cache
 }) {
+  const gear = gearAssociation?.gear
   if (!hasStableId(gear)) {
     return createValidResult()
   }
 
-  const { result } = await resolveOnce(cache, `gear:${gear.id}`, () =>
+  const { result, resolved } = await resolveOnce(cache, `gear:${gear.id}`, () =>
     resolveGear({
       id: gear.id,
       path,
@@ -230,7 +232,41 @@ async function validateGearReference({
     })
   )
 
-  return result
+  if (!result.valid) {
+    return result
+  }
+
+  return validateGearMeasurementsSupplied(gearAssociation, resolved, path)
+}
+
+/**
+ * A gear whose Reference Data Service definition has measurements must have at least one supplied
+ * characteristic; a gear with no measurements at all (e.g. Recreational gear) is never checked.
+ *
+ * @param {object} gearAssociation
+ * @param {{ characteristics?: ReadonlyArray<object> }} resolvedGear
+ * @param {Array<string|number>} gearPath
+ * @returns {{ valid: boolean, issues: ReadonlyArray<object> }}
+ */
+function validateGearMeasurementsSupplied(
+  gearAssociation,
+  resolvedGear,
+  gearPath
+) {
+  const gearHasMeasurements = (resolvedGear?.characteristics?.length ?? 0) > 0
+  const measurementsSupplied =
+    Array.isArray(gearAssociation.characteristics) &&
+    gearAssociation.characteristics.length > 0
+
+  if (!gearHasMeasurements || measurementsSupplied) {
+    return createValidResult()
+  }
+
+  return createInvalidResult({
+    code: VALIDATION_CODES.REQUIRED,
+    path: formatPath([...gearPath.slice(0, -1), 'characteristics']),
+    message: 'At least one measurement is required for this gear'
+  })
 }
 
 async function validateStatisticalAreaReference({
@@ -286,7 +322,8 @@ async function validateSpeciesReference({
  * Builds the full set of pending reference-revalidation checks for the already-safe-to-walk record.
  * Never re-validates a gear-characteristic relationship (the recorded Step 16 gap: neither the species
  * nor statistical-area schema carries a gear-reference field, so only existence/active-selection is
- * checked for every reference type here - never a relationship).
+ * checked for every reference type here - never a relationship), apart from the gear-measurement
+ * presence check described in step 5 above.
  *
  * @returns {Array<Promise<{ valid: boolean, issues: ReadonlyArray<object> }>>}
  */
@@ -321,7 +358,7 @@ function buildReferenceChecks(
   gears.forEach((gearAssociation, gearIndex) => {
     checks.push(
       validateGearReference({
-        gear: gearAssociation?.gear,
+        gearAssociation,
         path: ['gears', gearIndex, 'gear'],
         referenceDataClient,
         correlationId,

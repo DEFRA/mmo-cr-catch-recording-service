@@ -30,14 +30,14 @@ describe('#isGearComplete', () => {
     expect(isGearComplete(completeGear())).toBe(true)
   })
 
-  test('is incomplete when characteristics is empty', () => {
-    expect(isGearComplete(completeGear({ characteristics: [] }))).toBe(false)
+  test('is complete when characteristics is empty (gear has no measurements)', () => {
+    expect(isGearComplete(completeGear({ characteristics: [] }))).toBe(true)
   })
 
-  test('is incomplete when characteristics is missing entirely', () => {
+  test('is complete when characteristics is missing entirely', () => {
     const gear = completeGear()
     delete gear.characteristics
-    expect(isGearComplete(gear)).toBe(false)
+    expect(isGearComplete(gear)).toBe(true)
   })
 
   test('is incomplete when statisticalArea is absent', () => {
@@ -207,7 +207,7 @@ describe('#evaluateGearsProgress', () => {
   test('one complete and one incomplete gear are each evaluated independently (cross-gear isolation)', () => {
     const result = evaluateGearsProgress([
       completeGear({ associationId: 'gear-assoc-1' }),
-      completeGear({ associationId: 'gear-assoc-2', characteristics: [] })
+      completeGear({ associationId: 'gear-assoc-2', speciesCaught: [] })
     ])
 
     expect(result.incompleteGearAssociationIds).toEqual(['gear-assoc-2'])

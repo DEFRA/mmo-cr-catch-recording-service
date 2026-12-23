@@ -163,7 +163,10 @@ describe('retrieveCatchRecord', () => {
   })
 
   test('reports currentIncompleteGearAssociationId only when exactly one gear is incomplete', async () => {
-    const incompleteGear = { ...newDraftExample.gears[0], characteristics: [] }
+    const incompleteGear = {
+      ...newDraftExample.gears[0],
+      statisticalArea: null
+    }
     const draftWithOneIncompleteGear = {
       ...newDraftExample,
       gears: [incompleteGear]

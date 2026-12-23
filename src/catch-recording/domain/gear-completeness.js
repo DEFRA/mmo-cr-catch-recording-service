@@ -7,14 +7,12 @@
  *
  * ## Approved completeness rules (per gear, evaluated independently)
  *
- * - **Characteristics**: the gear has at least one supplied characteristic. The canonical record never
- *   persists which characteristics the Reference Data Service's gear catalogue marks `required` (that
- *   flag exists only transiently during the Step 23 save-time resolution and is discarded afterwards),
- *   so exact required-characteristic-ID matching is not evaluable here without a live external call —
- *   which the approved reliability requirements for this step explicitly forbid ("evaluate the in-memory
- *   canonical record without unnecessary external calls", "produce deterministic output for equivalent
- *   canonical input"). This is an explicit, approved scope decision (not a silently invented
- *   simplification): presence of at least one supplied characteristic is the approved completeness bar.
+ * - **Characteristics (gear measurements)**: not evaluated here. Whether a gear has measurements at all is
+ *   only known from the Reference Data Service (e.g. HMD, MIS, NK, RG have none), and this module never
+ *   calls it. Submission readiness (`validation/submission-readiness.js`) enforces "at least one supplied
+ *   characteristic" only for gears whose reference definition has measurements, so a gear with no
+ *   measurements is submittable. Supplied characteristics are still validated at save time
+ *   (`resolve-gears-section.js`).
  * - **Statistical area**: the gear has exactly one approved canonical statistical-area object (a plain
  *   object carrying a non-empty `id`) — never an array, never a bare scalar, never absent/`null`.
  * - **Species caught**: the gear has at least one species relationship.
@@ -23,7 +21,7 @@
  *   "at least one weight value of any kind" is the completeness bar for this dimension (Step 27
  *   redesign); no specific field is individually mandatory, since no approved source defines one.
  *
- * A gear is complete only when all four dimensions pass.
+ * A gear is complete only when all three dimensions pass.
  *
  * ## Multi-gear aggregation
  *
@@ -50,10 +48,6 @@ function isNonEmptyString(value) {
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function hasAtLeastOneEntry(value) {
-  return Array.isArray(value) && value.length > 0
 }
 
 const WEIGHT_FIELDS = Object.freeze([
@@ -100,7 +94,6 @@ export function isGearComplete(gear) {
     : []
 
   return (
-    hasAtLeastOneEntry(gear.characteristics) &&
     isCompleteStatisticalArea(gear.statisticalArea) &&
     speciesCaught.length > 0 &&
     hasCatchDetailsForEverySpecies(speciesCaught)
