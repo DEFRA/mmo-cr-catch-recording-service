@@ -250,9 +250,12 @@ following were confirmed by the service owner (Clarification Resolver escalation
   a live-dependency, non-deterministic function of the persisted record, which this step's own
   reliability requirements forbid ("evaluate the in-memory canonical record without unnecessary external
   calls"; "produce deterministic output for equivalent canonical input"). **Approved decision: Step 26
-  stays a pure, synchronous, dependency-free function. "Required characteristics" completeness is
-  evaluated as "at least one characteristic is supplied" (presence), not exact required-ID matching.**
-  `vesselLengthApplicability` is not evaluated at all under this decision.
+  stays a pure, synchronous, dependency-free function**, so it no longer evaluates characteristics: the
+  original "at least one characteristic is supplied" bar made gears with no measurements at all (e.g.
+  HMD, MIS, NK, RG) permanently incomplete, failing submission with 422. **The measurement check now
+  lives in submission readiness (Step 32)**, which already resolves each gear from the Reference Data
+  Service: a gear whose reference definition has measurements must have at least one supplied
+  characteristic; a gear with none skips the check. `vesselLengthApplicability` is not evaluated.
 - **Required catch details** — superseded by the Step 27 redesign (see below): completeness is now
   evaluated against the flat weight fields directly, not a `catchDetails[]` catalogue. **Approved
   decision (unchanged in substance): "at least one weight field present on at least one species entry for
@@ -543,6 +546,9 @@ remained unresolved until now. Resolved with the user as follows:
   vessel becomes inactive or a caller loses vessel access.
 - **Favourite response contract**: stable reference IDs only — resolved from evidence (the approved
   conceptual profile is `favourite*Ids` arrays; no stored or live-resolved snapshot is approved anywhere).
+  **Extended (service-owner request):** a favourite gear may also save measurements
+  (`favouriteGearMeasurements: { [gearId]: [{ characteristicId, value }] }`), validated against the gear's
+  Reference Data Service measurements on add and stored/returned as supplied — still no snapshot.
 - **Favourite/skipper add contract**: the reference ID (or skipper object) is supplied in the payload, not
   the path. `200 OK`; the response body is the full current favourite/skipper list for that one resource
   type on that vessel. Idempotent — repeating an add with a duplicate ID/name returns the same `200`

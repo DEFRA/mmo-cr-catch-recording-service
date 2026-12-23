@@ -67,7 +67,22 @@ function buildFakeVesselProfileCollection() {
       }
     }
     if (update.$set) {
-      Object.assign(document, update.$set)
+      for (const [path, value] of Object.entries(update.$set)) {
+        const [field, key] = path.split('.')
+        if (key === undefined) {
+          document[field] = value
+        } else {
+          document[field] = { ...(document[field] ?? {}), [key]: value }
+        }
+      }
+    }
+    if (update.$unset) {
+      for (const path of Object.keys(update.$unset)) {
+        const [field, key] = path.split('.')
+        if (document[field]) {
+          delete document[field][key]
+        }
+      }
     }
   }
 
@@ -184,7 +199,8 @@ describe.each([
     remove: removeFavouriteGear,
     idField: 'gearId',
     field: 'favouriteGearIds',
-    exampleId: 'gear-1'
+    exampleId: 'gear-1',
+    extraResponse: { favouriteGearMeasurements: {} }
   },
   {
     label: 'species',
@@ -193,7 +209,8 @@ describe.each([
     remove: removeFavouriteSpecies,
     idField: 'speciesId',
     field: 'favouriteSpeciesIds',
-    exampleId: 'species-1'
+    exampleId: 'species-1',
+    extraResponse: {}
   },
   {
     label: 'port',
@@ -202,11 +219,12 @@ describe.each([
     remove: removeFavouritePort,
     idField: 'portId',
     field: 'favouritePortIds',
-    exampleId: 'port-1'
+    exampleId: 'port-1',
+    extraResponse: {}
   }
 ])(
   '#vessel-favourites ($label)',
-  ({ list, add, remove, idField, field, exampleId }) => {
+  ({ list, add, remove, idField, field, exampleId, extraResponse }) => {
     test('list returns the default empty favourite array when no profile exists', async () => {
       const db = buildFakeDb()
 
@@ -217,7 +235,11 @@ describe.each([
         vesselId: VESSEL_ID
       })
 
-      expect(response).toEqual({ vesselId: VESSEL_ID, [field]: [] })
+      expect(response).toEqual({
+        vesselId: VESSEL_ID,
+        [field]: [],
+        ...extraResponse
+      })
     })
 
     test('add rejects a missing reference id', async () => {
@@ -277,7 +299,11 @@ describe.each([
         [idField]: exampleId
       })
 
-      expect(response).toEqual({ vesselId: VESSEL_ID, [field]: [exampleId] })
+      expect(response).toEqual({
+        vesselId: VESSEL_ID,
+        [field]: [exampleId],
+        ...extraResponse
+      })
     })
 
     test('add is idempotent - repeating the same addition does not duplicate the ID', async () => {
@@ -294,7 +320,11 @@ describe.each([
       await add(input)
       const response = await add(input)
 
-      expect(response).toEqual({ vesselId: VESSEL_ID, [field]: [exampleId] })
+      expect(response).toEqual({
+        vesselId: VESSEL_ID,
+        [field]: [exampleId],
+        ...extraResponse
+      })
     })
 
     test('add rejects an inactive/unknown reference as a business validation failure', async () => {
@@ -382,7 +412,11 @@ describe.each([
         referenceDataClient.getPortById.mock.calls.length
 
       expect(lookupCountAfterReplay).toBe(lookupCountAfterFirst)
-      expect(response).toEqual({ vesselId: VESSEL_ID, [field]: [exampleId] })
+      expect(response).toEqual({
+        vesselId: VESSEL_ID,
+        [field]: [exampleId],
+        ...extraResponse
+      })
     })
 
     test('remove is safe to repeat and never creates a profile', async () => {
@@ -442,3 +476,89 @@ describe.each([
     })
   }
 )
+
+describe('#vessel-favourites (gear measurements)', () => {
+  function gearWithMeasurements() {
+    const client = fakeReferenceDataClient()
+    client.getGearById = vi.fn(async (id) => ({
+      id,
+      code: 'GN',
+      name: 'Gillnet',
+      characteristics: [
+        { characteristicId: 'mesh', minValue: 10, maxValue: 200 },
+        { characteristicId: 'length', minValue: null, maxValue: null }
+      ]
+    }))
+    return client
+  }
+
+  function baseInput(db, referenceDataClient, overrides = {}) {
+    return {
+      db,
+      referenceDataClient,
+      authenticationContext: authenticationContext(),
+      vesselId: VESSEL_ID,
+      gearId: 'gear-1',
+      ...overrides
+    }
+  }
+
+  test('saves, returns, replaces and removes measurements with the favourite gear', async () => {
+    const db = buildFakeDb()
+    const client = gearWithMeasurements()
+
+    const added = await addFavouriteGear(
+      baseInput(db, client, {
+        measurements: [
+          { characteristicId: 'mesh', value: 80 },
+          { characteristicId: 'length', value: 25.5 }
+        ]
+      })
+    )
+    expect(added.favouriteGearMeasurements).toEqual({
+      'gear-1': [
+        { characteristicId: 'mesh', value: 80 },
+        { characteristicId: 'length', value: 25.5 }
+      ]
+    })
+
+    await addFavouriteGear(baseInput(db, client))
+    const replaced = await addFavouriteGear(
+      baseInput(db, client, {
+        measurements: [{ characteristicId: 'length', value: 12 }]
+      })
+    )
+    expect(replaced).toEqual({
+      vesselId: VESSEL_ID,
+      favouriteGearIds: ['gear-1'],
+      favouriteGearMeasurements: {
+        'gear-1': [{ characteristicId: 'length', value: 12 }]
+      }
+    })
+
+    await removeFavouriteGear(baseInput(db, client))
+    const listed = await listFavouriteGears(baseInput(db, client))
+    expect(listed.favouriteGearMeasurements).toEqual({})
+  })
+
+  test.each([
+    [{ characteristicId: 'not-on-this-gear', value: 1 }, 'INVALID_REFERENCE'],
+    [{ characteristicId: 'mesh', value: 500 }, 'VALUE_OUT_OF_RANGE']
+  ])(
+    'rejects an invalid measurement %o without saving the favourite',
+    async (measurement, issueCode) => {
+      const db = buildFakeDb()
+
+      const error = await addFavouriteGear(
+        baseInput(db, gearWithMeasurements(), { measurements: [measurement] })
+      ).catch((caught) => caught)
+
+      expect(error).toMatchObject({
+        category: 'BUSINESS_VALIDATION_FAILURE',
+        code: 'INVALID_FAVOURITE_MEASUREMENTS'
+      })
+      expect(error.details[0].code).toBe(issueCode)
+      expect(db.collections['vessel-profiles']._store.size).toBe(0)
+    }
+  )
+})

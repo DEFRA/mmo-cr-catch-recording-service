@@ -6,6 +6,7 @@ import {
 } from '#/common/helpers/logging/trace-log.js'
 import {
   resolveGear,
+  resolveGearCharacteristic,
   resolveSpecies,
   resolvePort
 } from '../reference-data/reference-resolvers.js'
@@ -51,10 +52,16 @@ function trace(log, fn, message, fields) {
  * `vessel-profile-persistence.js` is the complete duplicate-prevention and idempotent-addition/safe-
  * removal mechanism; the optional `Idempotency-Key` header (reusing the already-approved `ADD_FAVOURITE`
  * scope) only additionally lets a retried request skip a redundant Reference Data Service call.
+ *
+ * A favourite gear may also carry saved measurements (`[{ characteristicId, value }]`): each is validated
+ * against the gear's Reference Data Service measurements (it must belong to the gear and be in range),
+ * exactly like a Catch Record gear characteristic, and is stored and returned as supplied - never a
+ * snapshot. Supplying measurements replaces the gear's saved ones; omitting them leaves them unchanged.
  */
 
 const GEAR_CONFIG = Object.freeze({
   field: 'favouriteGearIds',
+  measurementsField: 'favouriteGearMeasurements',
   resolveReference: resolveGear,
   resourceLabel: 'gear',
   idempotencyResourceSuffix: 'gear'
@@ -94,13 +101,50 @@ function invalidFavouriteSelectionError(resourceLabel, result) {
   })
 }
 
+function favouritesResponse(profile, field, measurementsField) {
+  return Object.freeze({
+    vesselId: profile.vesselId,
+    [field]: profile[field],
+    ...(measurementsField && {
+      [measurementsField]: profile[measurementsField]
+    })
+  })
+}
+
+/**
+ * @param {ReadonlyArray<{ characteristicId: unknown, value: unknown }>} measurements
+ * @param {object} resolvedGear the gear resolved from the Reference Data Service
+ * @throws {ApplicationError} `BUSINESS_VALIDATION_FAILURE` aggregating every invalid measurement
+ */
+function assertValidMeasurements(measurements, resolvedGear) {
+  const issues = measurements.flatMap(
+    ({ characteristicId, value }, index) =>
+      resolveGearCharacteristic({
+        characteristicId,
+        value,
+        path: ['measurements', index],
+        gear: resolvedGear
+      }).result.issues
+  )
+
+  if (issues.length > 0) {
+    throw new ApplicationError({
+      category: 'BUSINESS_VALIDATION_FAILURE',
+      code: 'INVALID_FAVOURITE_MEASUREMENTS',
+      message: issues[0].message,
+      details: issues
+    })
+  }
+}
+
 async function listFavourites({
   db,
   referenceDataClient,
   authenticationContext,
   vesselId,
   correlationId,
-  field
+  field,
+  measurementsField
 }) {
   try {
     requireVesselId(vesselId)
@@ -117,10 +161,7 @@ async function listFavourites({
       data: { field, count: profile[field]?.length }
     })
 
-    return Object.freeze({
-      vesselId: profile.vesselId,
-      [field]: profile[field]
-    })
+    return favouritesResponse(profile, field, measurementsField)
   } catch (error) {
     trace(logError, 'listFavourites', FAILURE, { data: { field }, error })
     throw error
@@ -132,14 +173,19 @@ async function claimFavouriteAddition({
   ownerUserId,
   vesselId,
   id,
+  measurements,
   idempotencyKey,
   idempotencyResourceSuffix
 }) {
   const fingerprint = computeRequestFingerprint({
     operationScope: IDEMPOTENCY_OPERATION_SCOPES.ADD_FAVOURITE,
     idempotencyKey,
-    allowedFields: ['vesselId', 'id'],
-    semanticInput: { vesselId, id }
+    allowedFields: ['vesselId', 'id', 'measurements'],
+    semanticInput: {
+      vesselId,
+      id,
+      ...(measurements !== undefined && { measurements })
+    }
   })
   const resourceId = `${vesselId}:${idempotencyResourceSuffix}`
 
@@ -181,14 +227,18 @@ async function completeFavouriteAddition({
   })
 }
 
-async function assertValidReference({
+/**
+ * Validates the favourite reference and, when supplied, the favourite gear's measurements against it.
+ */
+async function assertValidSelection({
   resolveReference,
   id,
+  measurements,
   resourceLabel,
   client,
   correlationId
 }) {
-  const { result } = await resolveReference({
+  const { result, resolved } = await resolveReference({
     id,
     path: [resourceLabel],
     client,
@@ -198,84 +248,134 @@ async function assertValidReference({
   if (!result.valid) {
     throw invalidFavouriteSelectionError(resourceLabel, result)
   }
+
+  if (measurements !== undefined) {
+    assertValidMeasurements(measurements, resolved)
+  }
 }
 
-async function addFavourite({
+/**
+ * Claims the optional `Idempotency-Key`. A replay's fingerprint (which includes the measurements)
+ * matches an already-validated request, so reference validation can be skipped for it.
+ *
+ * @returns {Promise<{ idempotency: object|null, isReplay: boolean }>}
+ */
+async function startFavouriteIdempotency(input) {
+  if (!input.idempotencyKey) {
+    return { idempotency: null, isReplay: false }
+  }
+
+  const idempotency = await claimFavouriteAddition(input)
+  return {
+    idempotency,
+    isReplay: idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY
+  }
+}
+
+async function finishFavouriteIdempotency({
+  db,
+  ownerUserId,
+  idempotencyKey,
+  idempotency,
+  id
+}) {
+  if (idempotency?.claim.outcome !== IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED) {
+    return
+  }
+
+  await completeFavouriteAddition({
+    db,
+    ownerUserId,
+    idempotencyKey,
+    resourceId: idempotency.resourceId,
+    fingerprint: idempotency.fingerprint,
+    id
+  })
+}
+
+/**
+ * Access check, optional idempotency claim, reference (and measurement) validation, then the atomic
+ * persistence of one favourite addition.
+ *
+ * @returns {Promise<object>} the updated canonical vessel profile
+ */
+async function saveFavourite({
   db,
   referenceDataClient,
   authenticationContext,
   vesselId,
   id,
+  measurements: suppliedMeasurements,
   idempotencyKey,
   correlationId,
   field,
+  measurementsField,
   resolveReference,
   resourceLabel,
   idempotencyResourceSuffix
 }) {
-  try {
-    requireVesselId(vesselId)
-    requireFavouriteId(id, resourceLabel)
-    await enforceVesselProfileAccess({
-      vesselId,
-      referenceDataClient,
-      authenticationContext,
+  requireVesselId(vesselId)
+  requireFavouriteId(id, resourceLabel)
+  await enforceVesselProfileAccess({
+    vesselId,
+    referenceDataClient,
+    authenticationContext,
+    correlationId
+  })
+
+  const ownerUserId = authenticationContext?.userId
+  // Only favourite gears support measurements; for any other type this is `undefined` (none supplied).
+  const measurements = measurementsField && suppliedMeasurements
+
+  const { idempotency, isReplay } = await startFavouriteIdempotency({
+    db,
+    ownerUserId,
+    vesselId,
+    id,
+    measurements,
+    idempotencyKey,
+    idempotencyResourceSuffix
+  })
+
+  if (!isReplay) {
+    await assertValidSelection({
+      resolveReference,
+      id,
+      measurements,
+      resourceLabel,
+      client: referenceDataClient,
       correlationId
     })
+  }
 
-    const ownerUserId = authenticationContext?.userId
+  const profile = await addFavouriteId(db, {
+    vesselId,
+    field,
+    id,
+    actorUserId: ownerUserId,
+    now: trustedNowIso(),
+    measurements
+  })
 
-    let idempotency
-    let skipReferenceValidation = false
+  await finishFavouriteIdempotency({
+    db,
+    ownerUserId,
+    idempotencyKey,
+    idempotency,
+    id
+  })
 
-    if (idempotencyKey) {
-      idempotency = await claimFavouriteAddition({
-        db,
-        ownerUserId,
-        vesselId,
-        id,
-        idempotencyKey,
-        idempotencyResourceSuffix
-      })
-      skipReferenceValidation =
-        idempotency.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.REPLAY
-    }
+  return profile
+}
 
-    if (!skipReferenceValidation) {
-      await assertValidReference({
-        resolveReference,
-        id,
-        resourceLabel,
-        client: referenceDataClient,
-        correlationId
-      })
-    }
-
-    const profile = await addFavouriteId(db, {
-      vesselId,
-      field,
-      id,
-      actorUserId: ownerUserId,
-      now: trustedNowIso()
-    })
-
-    if (idempotency?.claim.outcome === IDEMPOTENCY_CLAIM_OUTCOMES.CLAIMED) {
-      await completeFavouriteAddition({
-        db,
-        ownerUserId,
-        idempotencyKey,
-        resourceId: idempotency.resourceId,
-        fingerprint: idempotency.fingerprint,
-        id
-      })
-    }
+async function addFavourite(input) {
+  const { field, id, measurementsField } = input
+  try {
+    const profile = await saveFavourite(input)
 
     trace(logInfo, 'addFavourite', SUCCESS, { data: { field, id } })
 
-    return Object.freeze({
-      vesselId: profile.vesselId,
-      [field]: profile[field]
-    })
+    return favouritesResponse(profile, field, measurementsField)
   } catch (error) {
     trace(logError, 'addFavourite', FAILURE, { data: { field, id }, error })
     throw error

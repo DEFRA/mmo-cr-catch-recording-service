@@ -63,7 +63,11 @@ function applyArrayOperators(document, update) {
     }
   }
   if (update.$set) {
-    Object.assign(document, update.$set)
+    for (const [path, value] of Object.entries(update.$set)) {
+      const [field, key] = path.split('.')
+      document[field] =
+        key === undefined ? value : { ...(document[field] ?? {}), [key]: value }
+    }
   }
 }
 
@@ -255,6 +259,91 @@ describe('vessel favourites routes', () => {
       favouritePortIds: ['port-1']
     })
   })
+
+  test('POST favourite-gears saves validated measurements with the gear', async () => {
+    const { server } = await createTestServer()
+    mockVesselAccess()
+    fetchMock.mockResponseOnce(
+      JSON.stringify({
+        items: [
+          {
+            id: 'gear-1',
+            code: 'GN',
+            name: 'Gillnet',
+            category: { id: 'cat-1', code: 'G', name: 'Gillnets' },
+            pairFishing: false,
+            requiredMeasurementIds: [],
+            variableMeasurementIds: ['mesh']
+          }
+        ],
+        measurements: [
+          {
+            id: 'mesh',
+            code: 'MESH',
+            label: 'Mesh size',
+            kind: 'number',
+            unit: 'mm',
+            minimumValue: 10,
+            maximumValue: 200
+          }
+        ]
+      })
+    )
+
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/vessels/vessel-1/favourite-gears',
+      headers: { authorization: 'Bearer test-actor-token' },
+      payload: {
+        gearId: 'gear-1',
+        measurements: [{ characteristicId: 'mesh', value: 80 }]
+      }
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(response.payload)).toEqual({
+      vesselId: 'vessel-1',
+      favouriteGearIds: ['gear-1'],
+      favouriteGearMeasurements: {
+        'gear-1': [{ characteristicId: 'mesh', value: 80 }]
+      }
+    })
+  })
+
+  test.each([
+    [
+      'favourite-gears',
+      {
+        gearId: 'gear-1',
+        measurements: [
+          { characteristicId: 'mesh', value: 80 },
+          { characteristicId: 'mesh', value: 90 }
+        ]
+      }
+    ],
+    ['favourite-gears', { gearId: 'gear-1', measurements: [{ value: 80 }] }],
+    [
+      'favourite-ports',
+      {
+        portId: 'port-1',
+        measurements: [{ characteristicId: 'mesh', value: 1 }]
+      }
+    ]
+  ])(
+    'POST %s rejects malformed or unsupported measurements with a safe 400',
+    async (resource, payload) => {
+      const { server } = await createTestServer()
+
+      const response = await server.inject({
+        method: 'POST',
+        url: `/v1/vessels/vessel-1/${resource}`,
+        headers: { authorization: 'Bearer test-actor-token' },
+        payload
+      })
+
+      expect(response.statusCode).toBe(400)
+    }
+  )
 
   test('POST favourite-ports rejects an unknown payload property with a safe 400', async () => {
     const { server } = await createTestServer()

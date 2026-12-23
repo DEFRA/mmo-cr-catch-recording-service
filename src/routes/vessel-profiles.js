@@ -50,11 +50,31 @@ function favouriteIdParamsSchema(idField) {
   })
 }
 
-function favouritePayloadSchema(idField) {
+function favouritePayloadSchema(idField, extraKeys = {}) {
   return Joi.object({
-    [idField]: Joi.string().trim().min(1).required()
+    [idField]: Joi.string().trim().min(1).required(),
+    ...extraKeys
   }).required()
 }
+
+/** Server-side bound on saved favourite-gear measurements — a gear has only a handful of measurements;
+ * this only guards against an unbounded stored array. */
+const MAX_FAVOURITE_GEAR_MEASUREMENTS = 50
+
+const favouriteGearPayloadKeys = Object.freeze({
+  measurements: Joi.array()
+    .items(
+      Joi.object({
+        characteristicId: Joi.string().trim().min(1).required(),
+        value: Joi.alternatives()
+          .try(Joi.number(), Joi.string().trim().min(1), Joi.boolean())
+          .required()
+      })
+    )
+    .max(MAX_FAVOURITE_GEAR_MEASUREMENTS)
+    .unique('characteristicId')
+    .optional()
+})
 
 const skipperPayloadSchema = Joi.object({
   name: Joi.string().trim().min(1).max(MAX_SKIPPER_NAME_LENGTH).required(),
@@ -84,14 +104,20 @@ function buildListHandler(listOperation) {
   }
 }
 
-function buildAddFavouriteHandler(addOperation, idField) {
+function buildAddFavouriteHandler(addOperation, idField, payloadKeys) {
   return async function addFavouriteHandler(request, h) {
+    const extraInput = Object.fromEntries(
+      Object.keys(payloadKeys)
+        .filter((key) => request.payload[key] !== undefined)
+        .map((key) => [key, request.payload[key]])
+    )
     const response = await addOperation({
       db: request.db,
       referenceDataClient: request.referenceDataClient,
       authenticationContext: request.auth.credentials,
       vesselId: request.params.vesselId,
       [idField]: request.payload[idField],
+      ...extraInput,
       idempotencyKey: request.headers['idempotency-key'],
       correlationId: getTraceId()
     })
@@ -150,6 +176,7 @@ const FAVOURITE_ROUTES = [
   {
     path: 'favourite-gears',
     idField: 'gearId',
+    payloadKeys: favouriteGearPayloadKeys,
     list: listFavouriteGears,
     add: addFavouriteGear,
     remove: removeFavouriteGear
@@ -170,7 +197,14 @@ const FAVOURITE_ROUTES = [
   }
 ]
 
-function buildFavouriteRoutes({ path, idField, list, add, remove }) {
+function buildFavouriteRoutes({
+  path,
+  idField,
+  payloadKeys = {},
+  list,
+  add,
+  remove
+}) {
   const collectionPath = `/v1/vessels/{vesselId}/${path}`
   const itemPath = `${collectionPath}/{${idField}}`
 
@@ -198,10 +232,10 @@ function buildFavouriteRoutes({ path, idField, list, add, remove }) {
         validate: {
           params: vesselIdParamsSchema,
           headers: idempotencyHeadersSchema,
-          payload: favouritePayloadSchema(idField)
+          payload: favouritePayloadSchema(idField, payloadKeys)
         }
       },
-      handler: buildAddFavouriteHandler(add, idField)
+      handler: buildAddFavouriteHandler(add, idField, payloadKeys)
     },
     {
       method: 'DELETE',
