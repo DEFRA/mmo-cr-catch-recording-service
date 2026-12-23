@@ -5,6 +5,7 @@ describe('#vessel-profile-mapper', () => {
     expect(toCanonicalProfile(null, 'vessel-1')).toEqual({
       vesselId: 'vessel-1',
       favouriteGearIds: [],
+      favouriteGearMeasurements: {},
       favouriteSpeciesIds: [],
       favouritePortIds: [],
       skippers: []
@@ -37,6 +38,7 @@ describe('#vessel-profile-mapper', () => {
     expect(profile).toEqual({
       vesselId: 'vessel-1',
       favouriteGearIds: ['gear-1'],
+      favouriteGearMeasurements: {},
       favouriteSpeciesIds: ['species-1'],
       favouritePortIds: [],
       skippers: [
@@ -68,6 +70,24 @@ describe('#vessel-profile-mapper', () => {
       name: 'Jane Doe',
       phoneNumber: null,
       email: null
+    })
+  })
+
+  test('Should map saved measurements for current favourite gears only', () => {
+    const profile = toCanonicalProfile(
+      {
+        _id: 'vessel-1',
+        favouriteGearIds: ['gear-1'],
+        favouriteGearMeasurements: {
+          'gear-1': [{ characteristicId: 'mesh', value: 80, extra: 'x' }],
+          'gear-removed': [{ characteristicId: 'mesh', value: 90 }]
+        }
+      },
+      'vessel-1'
+    )
+
+    expect(profile.favouriteGearMeasurements).toEqual({
+      'gear-1': [{ characteristicId: 'mesh', value: 80 }]
     })
   })
 

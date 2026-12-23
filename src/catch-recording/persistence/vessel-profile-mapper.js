@@ -23,18 +23,44 @@ function mapStoredSkipper(skipper) {
   })
 }
 
+/** Saved measurements for current favourite gears only, each as `{ characteristicId, value }`. */
+function mapFavouriteGearMeasurements(storedMeasurements, favouriteGearIds) {
+  const byGearId = storedMeasurements ?? {}
+  return Object.freeze(
+    Object.fromEntries(
+      favouriteGearIds
+        .filter((gearId) => Array.isArray(byGearId[gearId]))
+        .map((gearId) => [
+          gearId,
+          Object.freeze(
+            byGearId[gearId].map(({ characteristicId, value }) =>
+              Object.freeze({ characteristicId, value })
+            )
+          )
+        ])
+    )
+  )
+}
+
 /**
  * @param {{ _id: string, favouriteGearIds?: string[], favouriteSpeciesIds?: string[],
- *   favouritePortIds?: string[], skippers?: object[] } | null} document
+ *   favouritePortIds?: string[], favouriteGearMeasurements?: Record<string, object[]>,
+ *   skippers?: object[] } | null} document
  * @param {string} vesselId used when `document` is `null` (no profile has ever been created yet)
  * @returns {Readonly<{ vesselId: string, favouriteGearIds: ReadonlyArray<string>,
+ *   favouriteGearMeasurements: Readonly<Record<string, ReadonlyArray<object>>>,
  *   favouriteSpeciesIds: ReadonlyArray<string>, favouritePortIds: ReadonlyArray<string>,
  *   skippers: ReadonlyArray<object> }>}
  */
 export function toCanonicalProfile(document, vesselId) {
+  const favouriteGearIds = [...(document?.favouriteGearIds ?? [])]
   return Object.freeze({
     vesselId: document?._id ?? vesselId,
-    favouriteGearIds: Object.freeze([...(document?.favouriteGearIds ?? [])]),
+    favouriteGearIds: Object.freeze(favouriteGearIds),
+    favouriteGearMeasurements: mapFavouriteGearMeasurements(
+      document?.favouriteGearMeasurements,
+      favouriteGearIds
+    ),
     favouriteSpeciesIds: Object.freeze([
       ...(document?.favouriteSpeciesIds ?? [])
     ]),

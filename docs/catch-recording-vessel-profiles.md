@@ -15,6 +15,7 @@ Record:
 Vessel Catch Recording Profile
 ├── vesselId
 ├── favouriteGearIds
+├── favouriteGearMeasurements   (per favourite gear id)
 ├── favouriteSpeciesIds
 ├── favouritePortIds
 └── skippers
@@ -56,6 +57,14 @@ creation already does.
   `resolvePort`, requiring the reference to be active/selectable), and returns `200 OK` with the same
   shape as `GET` — idempotently, whether or not the ID was already present. `DELETE` always returns `204
 No Content`, whether or not the ID was present.
+- **Favourite gear measurements**: `POST /favourite-gears` also accepts an optional
+  `measurements: [{ characteristicId, value }]` (unique `characteristicId`, at most 50). Each is validated
+  against the gear's Reference Data Service measurements exactly like a Catch Record gear characteristic
+  (`resolveGearCharacteristic`: it must belong to the gear and be within range, otherwise
+  `422 INVALID_FAVOURITE_MEASUREMENTS`). Supplied measurements replace that gear's saved ones;
+  omitting them leaves them unchanged. They are stored and returned as supplied (no snapshot) in
+  `favouriteGearMeasurements: { [gearId]: [...] }` on every gear `GET`/`POST` response, and removed with
+  the gear by `DELETE`. Species and port favourites have no measurements (`400` if supplied).
 - **Skippers** are vessel-owned local entries: `{ id, name, phoneNumber, email }` in every response —
   `id` is always server-generated (`randomUUID()`), never client-supplied. `POST` accepts
   `{ name, phoneNumber?, email? }` and returns `200 OK` with `{ vesselId, skippers }` — idempotently for a
@@ -76,6 +85,8 @@ No Content`, whether or not the ID was present.
   performed.
 - **Favourite remove** is one atomic `findOneAndUpdate` using `$pull`, never `upsert` — safe no-op when
   the profile or the ID does not exist.
+- **Favourite gear measurements** are written in the same atomic add update (`$set` on
+  `favouriteGearMeasurements.<gearId>`) and cleared in the same atomic remove update (`$unset`).
 - **Skipper add** is one atomic `findOneAndUpdate` filtering on `{ _id, 'skippers.normalisedName': { $ne
 } }` with `$push` and `upsert: true` — the same "atomic array-dedupe push" shape `$addToSet` gets for
   free, needed explicitly because the duplicate key (`normalisedName`) is not the stored array element

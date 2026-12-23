@@ -546,6 +546,9 @@ remained unresolved until now. Resolved with the user as follows:
   vessel becomes inactive or a caller loses vessel access.
 - **Favourite response contract**: stable reference IDs only — resolved from evidence (the approved
   conceptual profile is `favourite*Ids` arrays; no stored or live-resolved snapshot is approved anywhere).
+  **Extended (service-owner request):** a favourite gear may also save measurements
+  (`favouriteGearMeasurements: { [gearId]: [{ characteristicId, value }] }`), validated against the gear's
+  Reference Data Service measurements on add and stored/returned as supplied — still no snapshot.
 - **Favourite/skipper add contract**: the reference ID (or skipper object) is supplied in the payload, not
   the path. `200 OK`; the response body is the full current favourite/skipper list for that one resource
   type on that vessel. Idempotent — repeating an add with a duplicate ID/name returns the same `200`

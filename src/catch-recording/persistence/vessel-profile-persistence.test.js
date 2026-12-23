@@ -46,6 +46,7 @@ describe('#vessel-profile-persistence', () => {
       expect(profile).toEqual({
         vesselId: 'vessel-1',
         favouriteGearIds: [],
+        favouriteGearMeasurements: {},
         favouriteSpeciesIds: [],
         favouritePortIds: [],
         skippers: []
@@ -176,6 +177,53 @@ describe('#vessel-profile-persistence', () => {
       expect(updateDocument.$setOnInsert).toHaveProperty('favouritePortIds')
     })
 
+    test('Should replace a favourite gear measurements in the same atomic update', async () => {
+      const collection = buildFakeCollection({
+        findOneAndUpdate: vi.fn().mockResolvedValue({
+          _id: 'vessel-1',
+          favouriteGearIds: ['gear-1'],
+          favouriteGearMeasurements: {
+            'gear-1': [{ characteristicId: 'mesh', value: 80 }]
+          }
+        })
+      })
+      const db = buildFakeDb(collection)
+
+      const profile = await addFavouriteId(
+        db,
+        buildParams({
+          measurements: [{ characteristicId: 'mesh', value: 80 }]
+        })
+      )
+
+      const [, updateDocument] = collection.findOneAndUpdate.mock.calls[0]
+      expect(updateDocument.$set).toEqual({
+        'favouriteGearMeasurements.gear-1': [
+          { characteristicId: 'mesh', value: 80 }
+        ],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        updatedBy: 'owner-1'
+      })
+      expect(profile.favouriteGearMeasurements).toEqual({
+        'gear-1': [{ characteristicId: 'mesh', value: 80 }]
+      })
+    })
+
+    test('Should refuse measurements for a non-gear favourite', async () => {
+      const db = buildFakeDb(buildFakeCollection())
+
+      await expect(
+        addFavouriteId(
+          db,
+          buildParams({
+            field: 'favouriteSpeciesIds',
+            id: 'species-1',
+            measurements: []
+          })
+        )
+      ).rejects.toThrow(TypeError)
+    })
+
     test('Should translate an unexpected driver failure', async () => {
       const collection = buildFakeCollection({
         findOneAndUpdate: vi.fn().mockRejectedValue(unexpectedError())
@@ -227,6 +275,23 @@ describe('#vessel-profile-persistence', () => {
       )
     })
 
+    test('Should also unset saved measurements when removing a favourite gear', async () => {
+      const collection = buildFakeCollection({
+        findOneAndUpdate: vi.fn().mockResolvedValue({ _id: 'vessel-1' })
+      })
+      const db = buildFakeDb(collection)
+
+      await removeFavouriteId(
+        db,
+        buildParams({ field: 'favouriteGearIds', id: 'gear-1' })
+      )
+
+      const [, updateDocument] = collection.findOneAndUpdate.mock.calls[0]
+      expect(updateDocument.$unset).toEqual({
+        'favouriteGearMeasurements.gear-1': ''
+      })
+    })
+
     test('Should return the default empty profile when no profile document exists (safe no-op)', async () => {
       const db = buildFakeDb(buildFakeCollection())
 
@@ -235,6 +300,7 @@ describe('#vessel-profile-persistence', () => {
       expect(profile).toEqual({
         vesselId: 'vessel-1',
         favouriteGearIds: [],
+        favouriteGearMeasurements: {},
         favouriteSpeciesIds: [],
         favouritePortIds: [],
         skippers: []

@@ -472,8 +472,9 @@ paths:
       tags: [Vessel Favourites]
       summary: Add a favourite gear
       description: >-
-        Validates `gearId` against the Reference Data Service. Idempotent — adding an
-        already-favourited gear is a no-op.
+        Validates `gearId` (and any supplied `measurements`) against the Reference Data Service.
+        Idempotent — adding an already-favourited gear does not duplicate it; supplied
+        measurements replace that gear's saved measurements.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
@@ -505,7 +506,7 @@ paths:
       operationId: removeFavouriteGear
       tags: [Vessel Favourites]
       summary: Remove a favourite gear
-      description: Safe to repeat.
+      description: Safe to repeat. Also removes the gear's saved measurements.
       parameters:
         - $ref: '#/components/parameters/VesselIdPath'
         - name: gearId
@@ -1951,12 +1952,32 @@ components:
 
     FavouriteGearsResponse:
       type: object
-      required: [vesselId, favouriteGearIds]
+      required: [vesselId, favouriteGearIds, favouriteGearMeasurements]
       properties:
         vesselId: { type: string }
         favouriteGearIds:
           type: array
           items: { type: string }
+        favouriteGearMeasurements:
+          type: object
+          description: >-
+            Saved measurements keyed by favourite gear id. Only gears with saved measurements
+            appear.
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/FavouriteGearMeasurement' }
+
+    FavouriteGearMeasurement:
+      type: object
+      additionalProperties: false
+      required: [characteristicId, value]
+      properties:
+        characteristicId: { type: string, minLength: 1 }
+        value:
+          oneOf:
+            - { type: number }
+            - { type: string, minLength: 1 }
+            - { type: boolean }
 
     FavouriteSpeciesResponse:
       type: object
@@ -1992,9 +2013,19 @@ components:
 
     FavouriteGearPayload:
       type: object
+      additionalProperties: false
       required: [gearId]
       properties:
         gearId: { type: string, minLength: 1 }
+        measurements:
+          type: array
+          maxItems: 50
+          description: >-
+            Optional measurements to save with the favourite gear (unique `characteristicId`).
+            Each must belong to the gear and be within its range in the Reference Data Service.
+            When supplied they replace the gear's saved measurements; when omitted, saved
+            measurements are left unchanged.
+          items: { $ref: '#/components/schemas/FavouriteGearMeasurement' }
 
     FavouriteSpeciesPayload:
       type: object

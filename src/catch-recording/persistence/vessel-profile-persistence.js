@@ -57,6 +57,40 @@ function setOnInsertFavouritesExcluding(field) {
   )
 }
 
+const FAVOURITE_GEAR_FIELD = 'favouriteGearIds'
+const FAVOURITE_GEAR_MEASUREMENTS_FIELD = 'favouriteGearMeasurements'
+
+/** The `favouriteGearMeasurements.<gearId>` update path. A gear ID containing `.` or a leading `$` would
+ * be misread by MongoDB as a nested path/operator, so it can never carry saved measurements. */
+function isSafeMeasurementsKey(gearId) {
+  return !gearId.includes('.') && !gearId.startsWith('$')
+}
+
+function gearMeasurementsPath(gearId) {
+  if (!isSafeMeasurementsKey(gearId)) {
+    throw new TypeError(
+      '"id" cannot be used as a favourite gear measurements key'
+    )
+  }
+  return `${FAVOURITE_GEAR_MEASUREMENTS_FIELD}.${gearId}`
+}
+
+function measurementsSetClause(field, id, measurements) {
+  if (measurements === undefined) {
+    return {}
+  }
+  if (field !== FAVOURITE_GEAR_FIELD || !Array.isArray(measurements)) {
+    throw new TypeError(
+      '"measurements" is only supported as an array for favourite gears'
+    )
+  }
+  return {
+    [gearMeasurementsPath(id)]: measurements.map(
+      ({ characteristicId, value }) => ({ characteristicId, value })
+    )
+  }
+}
+
 /**
  * Retrieves the canonical vessel profile. Vessel access is not re-checked here — the calling controller
  * must already have enforced `decideVesselProfileAccess` before this is ever invoked; this primitive has
@@ -103,20 +137,26 @@ export async function findVesselProfile(db, vesselId) {
  * still returns the current profile with a `200`-equivalent success outcome; no separate "already
  * exists" branch is needed. `upsert: true` creates the profile document on first use.
  *
+ * For a favourite gear only, optional `measurements` (`[{ characteristicId, value }]`, already validated
+ * by the caller) replace that gear's saved measurements in the same atomic update; omitting them leaves
+ * any previously saved measurements unchanged.
+ *
  * @param {import('mongodb').Db} db
  * @param {{ vesselId: string, field: 'favouriteGearIds'|'favouriteSpeciesIds'|'favouritePortIds',
- *   id: string, actorUserId: string, now: string }} params
+ *   id: string, actorUserId: string, now: string,
+ *   measurements?: ReadonlyArray<{ characteristicId: string, value: unknown }> }} params
  * @returns {Promise<object>} The updated canonical vessel profile.
  */
 export async function addFavouriteId(
   db,
-  { vesselId, field, id, actorUserId, now }
+  { vesselId, field, id, actorUserId, now, measurements }
 ) {
   assertPlainString(vesselId, 'vesselId')
   assertPlainString(field, 'field')
   assertPlainString(id, 'id')
   assertPlainString(actorUserId, 'actorUserId')
   assertPlainString(now, 'now')
+  const measurementsSet = measurementsSetClause(field, id, measurements)
 
   const collection = getVesselProfileCollection(db)
 
@@ -133,7 +173,7 @@ export async function addFavouriteId(
           createdAt: now,
           createdBy: actorUserId
         },
-        $set: { updatedAt: now, updatedBy: actorUserId }
+        $set: { ...measurementsSet, updatedAt: now, updatedBy: actorUserId }
       },
       { upsert: true, returnDocument: 'after' }
     )
@@ -162,7 +202,8 @@ export async function addFavouriteId(
 /**
  * Atomically removes one favourite reference ID. Never `upsert`s — removal must never create a profile.
  * Safe no-op (returns the approved default/current profile unchanged) when the profile does not exist,
- * or when the ID is already absent from the array.
+ * or when the ID is already absent from the array. Removing a favourite gear also removes its saved
+ * measurements in the same update.
  *
  * @param {import('mongodb').Db} db
  * @param {{ vesselId: string, field: 'favouriteGearIds'|'favouriteSpeciesIds'|'favouritePortIds',
@@ -187,6 +228,10 @@ export async function removeFavouriteId(
       { _id: vesselId },
       {
         $pull: { [field]: id },
+        ...(field === FAVOURITE_GEAR_FIELD &&
+          isSafeMeasurementsKey(id) && {
+            $unset: { [gearMeasurementsPath(id)]: '' }
+          }),
         $set: { updatedAt: now, updatedBy: actorUserId }
       },
       { returnDocument: 'after' }
