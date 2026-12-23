@@ -258,11 +258,11 @@ async function assertValidSelection({
  * Claims the optional `Idempotency-Key`. A replay's fingerprint (which includes the measurements)
  * matches an already-validated request, so reference validation can be skipped for it.
  *
- * @returns {Promise<{ idempotency: object|undefined, isReplay: boolean }>}
+ * @returns {Promise<{ idempotency: object|null, isReplay: boolean }>}
  */
 async function startFavouriteIdempotency(input) {
   if (!input.idempotencyKey) {
-    return { idempotency: undefined, isReplay: false }
+    return { idempotency: null, isReplay: false }
   }
 
   const idempotency = await claimFavouriteAddition(input)
@@ -324,7 +324,8 @@ async function saveFavourite({
   })
 
   const ownerUserId = authenticationContext?.userId
-  const measurements = measurementsField ? suppliedMeasurements : undefined
+  // Only favourite gears support measurements; for any other type this is `undefined` (none supplied).
+  const measurements = measurementsField && suppliedMeasurements
 
   const { idempotency, isReplay } = await startFavouriteIdempotency({
     db,
